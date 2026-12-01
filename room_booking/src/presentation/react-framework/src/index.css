@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* Design tokens: the only place colors, font and radii are defined.
+   Each becomes a Tailwind utility: bg-ink, text-muted, bg-lilac, rounded-card, ... */
+@theme {
+  --color-ink: #0b0b12;
+  --color-panel: #15151f;
+  --color-fg: #f5f5f7;
+  --color-muted: #a1a1b0;
+  --color-lilac: #b8a6ff;
+  --color-mint: #7fe3cf;
+  --color-amber: #ffcb7a;
+  --color-rose: #ff8f9c;
+
+  --font-sans: "Manrope", system-ui, sans-serif;
+
+  --radius-card: 28px;
+  --radius-field: 16px;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply min-h-svh bg-ink font-sans text-fg antialiased;
+  }
+}
