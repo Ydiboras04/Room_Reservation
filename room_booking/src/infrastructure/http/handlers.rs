@@ -26,7 +26,7 @@ use crate::{
         http::{
             auth::CurrentUser,
             dto::{
-                AvailabilityDto, AvailabilityQuery, BookingDto, Json, ListBookingsQuery, Query, RoomDto,
+                AvailabilityDto, AvailabilityQuery, BookingDto, CancelBookingBody, Json, ListBookingsQuery, Query, RoomDto,
                 SubmitBookingBody, SubmitBookingResponse, UserDto,
             },
             error::{ApiError, ErrorBody},
@@ -163,6 +163,7 @@ pub async fn submit<A: Adapters>(
         event_date: body.event_date,
         event_start: body.event_start,
         event_end: body.event_end,
+        reason: body.reason,
     };
 
     let outcome = {
@@ -250,34 +251,40 @@ pub async fn decline<A: Adapters>(
     Ok(Json(BookingDto::from(&booking)))
 }
 
-/// Annuler sa réservation
+/// Annuler une réservation
 ///
-/// Par son demandeur, au plus tard 2 h avant le début (R6). Libère le créneau.
+/// Avec un motif obligatoire. Par son demandeur, au plus tard 2 jours avant le début (R6),
+/// ou par un responsable : n'importe quelle réservation en attente ou approuvée, à tout moment.
+/// Libère le créneau.
 #[utoipa::path(
     post, path = "/bookings/{id}/cancel", tag = "Réservations", operation_id = "cancel_booking", security(("user_id" = [])),
     params(("id" = String, Path, description = "Id de la réservation")),
+    request_body = CancelBookingBody,
     responses(
         (status = 200, description = "Réservation annulée", body = BookingDto),
         (status = 401, description = "`missing_user` : en-tête X-User-Id absent · `unknown_user` : utilisateur inconnu", body = ErrorBody),
         (status = 403, description = "`not_booking_owner`", body = ErrorBody),
         (status = 404, description = "`booking_not_found`", body = ErrorBody),
         (status = 409, description = "`cancellation_too_late` (R6) · `cannot_cancel` : déjà refusée, annulée ou non présentée", body = ErrorBody),
+        (status = 422, description = "`invalid_cancellation_reason` : motif vide ou trop long · `invalid_body`", body = ErrorBody),
         (status = 500, description = "`internal_error` : panne du stockage", body = ErrorBody),
     )
 )]
 pub async fn cancel<A: Adapters>(
     State(state): AppStateRef<A>,
-    CurrentUser(applicant_id): CurrentUser,
+    CurrentUser(user_id): CurrentUser,
     Path(id): Path<String>,
+    Json(body): Json<CancelBookingBody>,
 ) -> Result<Json<BookingDto>, ApiError> {
     let _writes = state.lock_writes().await;
-    let booking = cancel_booking(&id, &applicant_id, &state.bookings, &state.clock, &state.notifier).await?;
+    let booking =
+        cancel_booking(&id, &user_id, &body.reason, &state.users, &state.bookings, &state.clock, &state.notifier).await?;
     Ok(Json(BookingDto::from(&booking)))
 }
 
 /// Faire le check-in
 ///
-/// Par le demandeur, entre le début de l'événement et 15 min après, sur une réservation approuvée.
+/// Par le demandeur, de 15 min avant le début de l'événement à 15 min après, sur une réservation approuvée.
 /// Trop tard : la réservation passe en `no_show` et les salles sont libérées.
 #[utoipa::path(
     post, path = "/bookings/{id}/check-in", tag = "Réservations", operation_id = "check_in", security(("user_id" = [])),

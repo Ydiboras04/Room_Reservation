@@ -76,6 +76,14 @@ impl User {
         Ok(())
     }
 
+    /// Le responsable peut annuler toute réservation en attente ou approuvée
+    /// (même approuvée automatiquement), à tout moment, avec un motif : le délai R6 ne s'applique pas.
+    pub fn cancel_booking(&self, booking: &mut Booking, reason: &str) -> Result<(), ResponsibleError> {
+        self.ensure_role(UserRole::Responsible)?;
+        booking.cancel_without_delay(&self.id, reason)?;
+        Ok(())
+    }
+
     /// La demande doit être en attente et ne pas avoir expiré (24h sans réponse).
     fn ensure_pending(booking: &mut Booking, now: NaiveDateTime) -> Result<(), ResponsibleError> {
         booking.update_expiry(now)?;
@@ -242,5 +250,61 @@ pub(crate) mod tests {
         let result = responsible.decline_request(&mut booking, requested_at() + TimeDelta::hours(24));
 
         assert!(matches!(result, Err(ResponsibleError::Booking(BookingError::Expired))));
+    }
+
+    // ---------- annulation par le responsable ----------
+
+    #[test]
+    fn responsible_can_cancel_an_approved_booking() {
+        let mut booking = booking_with_status(BookingStatus::Approved);
+
+        responsible().cancel_booking(&mut booking, "Travaux dans la salle").unwrap();
+
+        assert_eq!(*booking.get_status(), BookingStatus::Cancelled);
+        assert!(booking.get_rooms().iter().all(|r| r.is_free()));
+        let cancellation = booking.get_cancellation().unwrap();
+        assert_eq!(cancellation.cancelled_by, "RESP-001");
+        assert_eq!(cancellation.reason, "Travaux dans la salle");
+    }
+
+    #[test]
+    fn responsible_can_cancel_a_pending_booking() {
+        let mut booking = booking_with_status(BookingStatus::Requested);
+
+        responsible().cancel_booking(&mut booking, "Travaux dans la salle").unwrap();
+
+        assert_eq!(*booking.get_status(), BookingStatus::Cancelled);
+    }
+
+    #[test]
+    fn applicant_cannot_use_responsible_cancellation() {
+        let mut booking = booking_with_status(BookingStatus::Approved);
+
+        let result = applicant().cancel_booking(&mut booking, "Empêchement");
+
+        assert!(matches!(result, Err(ResponsibleError::User(UserError::MissingRole { .. }))));
+        assert_eq!(*booking.get_status(), BookingStatus::Approved);
+    }
+
+    #[test]
+    fn responsible_cannot_cancel_a_declined_booking() {
+        let mut booking = booking_with_status(BookingStatus::Declined);
+
+        let result = responsible().cancel_booking(&mut booking, "Travaux dans la salle");
+
+        assert!(matches!(
+            result,
+            Err(ResponsibleError::Booking(BookingError::CannotCancel(BookingStatus::Declined)))
+        ));
+    }
+
+    #[test]
+    fn responsible_cancellation_requires_a_reason() {
+        let mut booking = booking_with_status(BookingStatus::Approved);
+
+        let result = responsible().cancel_booking(&mut booking, "");
+
+        assert!(matches!(result, Err(ResponsibleError::Booking(BookingError::InvalidCancellationReason))));
+        assert_eq!(*booking.get_status(), BookingStatus::Approved);
     }
 }

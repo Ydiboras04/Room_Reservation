@@ -119,6 +119,7 @@ async fn submit<A: Adapters>(state: &Arc<AppState<A>>, user: &str, rooms: &[&str
         "event_date": event_date(),
         "event_start": start,
         "event_end": end,
+        "reason": "Réunion d'équipe",
     });
     call(state, Method::POST, "/bookings", Some(user), Some(body.to_string())).await
 }
@@ -160,6 +161,7 @@ async fn standard_room_booking_is_created_and_confirmed() {
     assert_eq!(booking["status"], "approved");
     assert_eq!(booking["applicant_id"], "A-001");
     assert_eq!(booking["room_ids"], json!(["R-101"]));
+    assert_eq!(booking["reason"], "Réunion d'équipe");
     assert_eq!(booking["event_start"], "10:00:00");
     let id = booking["id"].as_str().unwrap();
     assert_eq!(reply.headers[header::LOCATION], format!("/bookings/{id}"));
@@ -177,7 +179,7 @@ async fn amphi_booking_is_created_pending_approval() {
 
 #[tokio::test]
 async fn missing_user_header_is_401() {
-    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00" });
+    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "reason": "Réunion" });
 
     let reply = call(&app(), Method::POST, "/bookings", None, Some(body.to_string())).await;
 
@@ -232,9 +234,19 @@ async fn incomplete_body_is_422_in_api_error_format() {
 }
 
 #[tokio::test]
+async fn blank_reason_is_422() {
+    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "reason": "  " });
+
+    let reply = call(&app(), Method::POST, "/bookings", Some("A-001"), Some(body.to_string())).await;
+
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.json["error"], "invalid_reason");
+}
+
+#[tokio::test]
 async fn unknown_field_is_rejected() {
     // Empêche par exemple d'envoyer une capacité ou un statut : ils viennent du serveur.
-    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "status": "approved" });
+    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "reason": "Réunion", "status": "approved" });
 
     let reply = call(&app(), Method::POST, "/bookings", Some("A-001"), Some(body.to_string())).await;
 
@@ -306,26 +318,56 @@ async fn unknown_booking_is_404() {
 
 // ---------- annulation et check-in ----------
 
-#[tokio::test]
-async fn owner_can_cancel_more_than_2h_before() {
-    let state = app_at(event_date().and_time(t(7, 0)), vec![approved_booking()]);
-
-    let other = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-002"), None).await;
-    assert_eq!(other.status, StatusCode::FORBIDDEN);
-
-    let owner = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-001"), None).await;
-    assert_eq!(owner.status, StatusCode::OK);
-    assert_eq!(owner.json["status"], "cancelled");
+/// Corps de `POST /bookings/{id}/cancel`.
+fn cancel_body(reason: &str) -> Option<String> {
+    Some(json!({ "reason": reason }).to_string())
 }
 
 #[tokio::test]
-async fn cancellation_less_than_2h_before_is_409() {
+async fn owner_can_cancel_more_than_2_days_before_with_a_reason() {
+    let state = app_at(requested_at(), vec![approved_booking()]);
+
+    let other = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-002"), cancel_body("Empêchement")).await;
+    assert_eq!(other.status, StatusCode::FORBIDDEN);
+
+    let owner = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-001"), cancel_body("Empêchement")).await;
+    assert_eq!(owner.status, StatusCode::OK);
+    assert_eq!(owner.json["status"], "cancelled");
+    assert_eq!(owner.json["cancelled_by"], "A-001");
+    assert_eq!(owner.json["cancellation_reason"], "Empêchement");
+}
+
+#[tokio::test]
+async fn cancellation_less_than_2_days_before_is_409() {
     let state = app_at(event_date().and_time(t(9, 0)), vec![approved_booking()]);
 
-    let reply = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-001"), None).await;
+    let reply = call(&state, Method::POST, "/bookings/B-001/cancel", Some("A-001"), cancel_body("Empêchement")).await;
 
     assert_eq!(reply.status, StatusCode::CONFLICT);
     assert_eq!(reply.json["error"], "cancellation_too_late");
+}
+
+#[tokio::test]
+async fn cancellation_without_reason_is_422() {
+    let state = app_at(requested_at(), vec![approved_booking()]);
+
+    let reply = call(&state, Method::POST, "/bookings/B-001/cancel", Some("RESP-001"), cancel_body(" ")).await;
+
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.json["error"], "invalid_cancellation_reason");
+}
+
+#[tokio::test]
+async fn responsible_can_cancel_an_approved_booking_at_any_time() {
+    let state = app_at(event_date().and_time(t(9, 30)), vec![approved_booking()]);
+
+    let reply =
+        call(&state, Method::POST, "/bookings/B-001/cancel", Some("RESP-001"), cancel_body("Salle en travaux")).await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json["status"], "cancelled");
+    assert_eq!(reply.json["cancelled_by"], "RESP-001");
+    assert_eq!(reply.json["cancellation_reason"], "Salle en travaux");
 }
 
 #[tokio::test]
@@ -446,7 +488,7 @@ async fn room_availability_shows_busy_slots_and_opening_hours() {
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(reply.json["room"]["id"], "R-101");
     assert_eq!(reply.json["opening"], json!({ "start": "07:00:00", "end": "19:00:00" }));
-    assert_eq!(reply.json["busy"], json!([{ "start": "10:00:00", "end": "12:00:00", "status": "approved" }]));
+    assert_eq!(reply.json["busy"], json!([{ "start": "10:00:00", "end": "12:00:00", "status": "approved", "reason": "Réunion d'équipe" }]));
 }
 
 #[tokio::test]
@@ -505,7 +547,7 @@ async fn cors_rejects_other_origins() {
 
 #[tokio::test]
 async fn cors_exposes_the_location_header_to_the_frontend() {
-    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00" });
+    let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "reason": "Réunion" });
     let request = Request::builder()
         .method(Method::POST)
         .uri("/bookings")

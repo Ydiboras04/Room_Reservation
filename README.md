@@ -6,12 +6,12 @@ The business process is modelled in BPMN ([`reservation-salles-bpmn.drawio`](res
 
 ## Features
 
-- **Submit a booking**: one or more rooms, a date, a time slot and a number of participants.
+- **Submit a booking**: one or more rooms, a date, a time slot, a number of participants and a reason (required, 500 characters max).
 - **Rule checks** (R1 to R6, listed below), with clear error codes.
 - **Conflict detection**: if the slot is taken, the API suggests other free slots on the same day.
 - **Approval flow**: standard rooms are confirmed automatically. Amphitheatres wait for a responsible user to approve or decline them.
 - **Cancellation** by the person who booked, up to 2 hours before the start.
-- **Check-in** at the room, from the start of the event up to 15 minutes after.
+- **Check-in** at the room, from 15 minutes before the start of the event up to 15 minutes after.
 - **Automatic checks**, run every minute:
   - a reminder 1 hour before the start
   - a request expires after 24 hours without an answer
@@ -29,7 +29,7 @@ The business process is modelled in BPMN ([`reservation-salles-bpmn.drawio`](res
 | **R3**: no conflict | The slot must not overlap a pending or approved booking | 09:30–10:30 when 08:00–10:00 is taken |
 | **R4**: lead time | Book at least 24 h and at most 30 days ahead | Monday 15:00 for Tuesday 10:00 (19 h ahead) |
 | **R5**: approval | Standard room → confirmed at once; amphitheatre → a responsible user decides | Never fails: it only picks the path |
-| **R6**: cancellation | Cancel up to 2 h before the start | Cancel at 08:30 a booking that starts at 10:00 |
+| **R6**: cancellation | Always with a reason. The applicant cancels up to 2 days (48 h) before the start. A responsible user can cancel any pending or approved booking at any time, even an automatically approved one | Applicant cancels on Monday 11:00 a booking that starts on Wednesday 10:00 (47 h ahead) |
 
 The full table, with each rule's place in the BPMN diagram, is in [`regle_metiers.txt`](regle_metiers.txt).
 
@@ -121,7 +121,7 @@ There is no login yet. The caller gives their user id in the **`X-User-Id`** hea
 ```bash
 curl -X POST http://127.0.0.1:3000/bookings \
   -H 'X-User-Id: A-001' -H 'Content-Type: application/json' \
-  -d '{"room_ids":["R-101"],"participants":20,"event_date":"2026-12-01","event_start":"10:00","event_end":"11:00"}'
+  -d '{"room_ids":["R-101"],"participants":20,"event_date":"2026-12-01","event_start":"10:00","event_end":"11:00","reason":"Soutenance de projet"}'
 ```
 
 Replace `event_date` with a day between 1 and 30 days from now. Otherwise rule R4 rejects the request.
@@ -137,7 +137,7 @@ Replace `event_date` with a day between 1 and 30 days from now. Otherwise rule R
 | GET | `/bookings/{id}` | the booking's applicant, or a responsible |
 | POST | `/bookings/{id}/validate` | responsible |
 | POST | `/bookings/{id}/decline` | responsible |
-| POST | `/bookings/{id}/cancel` | the booking's applicant |
+| POST | `/bookings/{id}/cancel` (body: `{"reason": "..."}`) | the booking's applicant (R6), or a responsible user (any booking, any time) |
 | POST | `/bookings/{id}/check-in` | the booking's applicant |
 
 **Errors** all use the same body:

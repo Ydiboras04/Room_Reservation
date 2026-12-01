@@ -22,14 +22,20 @@ pub enum BookingError {
     #[error("le créneau ne doit chevaucher aucune réservation en attente ou confirmée")]
     OverlapReservation,
 
-    #[error("la réervation doit se faire au moins 24h à l'avance et au plus 30 jours")]
+    #[error("la réservation doit se faire au moins 24h à l'avance et au plus 30 jours")]
     RequestTooLateOrTooEarly,
 
-    #[error("Annulation possible seuelemnt 2h avant le début")]
+    #[error("annulation possible seulement jusqu'à 2 jours avant le début")]
     AnnulationTooLate,
+
+    #[error("le motif d'annulation est obligatoire (500 caractères au plus)")]
+    InvalidCancellationReason,
 
     #[error("une réservation doit contenir au moins une salle")]
     NoRoomSelected,
+
+    #[error("la raison de la demande est obligatoire (500 caractères au plus)")]
+    InvalidReason,
 
     #[error("la salle {0} est présente plusieurs fois dans la réservation")]
     DuplicateRoom(String),
@@ -37,7 +43,7 @@ pub enum BookingError {
     #[error("le check-in n'est possible que pour une réservation approuvée (statut actuel : {0:?})")]
     CheckInNotApproved(BookingStatus),
 
-    #[error("le check-in n'est pas encore ouvert : l'événement n'a pas commencé")]
+    #[error("le check-in n'est pas encore ouvert : il ouvre 15 min avant le début de l'événement")]
     CheckInTooEarly,
 
     #[error("le check-in est fermé : plus de 15 min après le début de l'événement")]

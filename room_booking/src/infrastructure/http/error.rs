@@ -70,6 +70,11 @@ impl From<ApplicationError> for ApiError {
             E::NotBookingOwner { .. } => (StatusCode::FORBIDDEN, "not_booking_owner"),
 
             E::Responsible(ResponsibleError::User(_)) | E::User(_) => (StatusCode::FORBIDDEN, "missing_role"),
+            // Motif d'annulation manquant : demande invalide (422), pas un conflit d'état (409).
+            E::Booking(BookingError::InvalidCancellationReason)
+            | E::Responsible(ResponsibleError::Booking(BookingError::InvalidCancellationReason)) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "invalid_cancellation_reason")
+            }
             E::Responsible(ResponsibleError::BookingNotRequested(_)) => {
                 (StatusCode::CONFLICT, "booking_not_requested")
             }
@@ -111,7 +116,9 @@ fn booking_error_code(error: &BookingError) -> &'static str {
         B::OverlapReservation => "slot_overlap",
         B::RequestTooLateOrTooEarly => "booking_window_violated",
         B::AnnulationTooLate => "cancellation_too_late",
+        B::InvalidCancellationReason => "invalid_cancellation_reason",
         B::NoRoomSelected => "no_room_selected",
+        B::InvalidReason => "invalid_reason",
         B::DuplicateRoom(_) => "duplicate_room",
         B::CheckInNotApproved(_) => "check_in_not_approved",
         B::CheckInTooEarly => "check_in_too_early",

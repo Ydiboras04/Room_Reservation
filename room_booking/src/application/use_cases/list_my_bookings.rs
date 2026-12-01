@@ -44,6 +44,7 @@ mod tests {
         Booking::new(
             "B-OTHER".into(), applicant, vec![salle_101()], BookingStatus::Approved, 10,
             event_date(), t(8, 0), t(9, 0), requested_at(),
+            "Réunion d'équipe".into(),
         )
         .unwrap()
     }

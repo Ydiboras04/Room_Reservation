@@ -30,6 +30,7 @@ pub struct BookingRequest {
     pub event_start: NaiveTime,
     pub event_end: NaiveTime,
     pub requested_at: NaiveDateTime,
+    pub reason: String,
 }
 
 /// Issue d'une demande acceptée par le système.
@@ -58,6 +59,7 @@ impl System {
             request.event_start,
             request.event_end,
             request.requested_at,
+            request.reason,
         )?;
 
         // « Vérifier les conflits (R3) » → « Créneau libre ? »
@@ -148,6 +150,7 @@ mod tests {
             event_start: start,
             event_end: end,
             requested_at: requested_at(),
+            reason: "Réunion d'équipe".into(),
         }
     }
 
@@ -227,6 +230,7 @@ mod tests {
             t(14, 0),
             t(15, 0),
             requested,
+            "Réunion d'équipe".into(),
         )
         .unwrap();
 
