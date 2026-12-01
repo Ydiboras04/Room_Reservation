@@ -113,7 +113,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -230,7 +230,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -260,6 +260,10 @@
               {
                 "key": "X-User-Id",
                 "value": "A-002"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -272,6 +276,15 @@
                 "{{standardId}}",
                 "cancel"
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Empêchement\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "event": [
@@ -295,6 +308,10 @@
               {
                 "key": "X-User-Id",
                 "value": "A-001"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -307,6 +324,15 @@
                 "{{standardId}}",
                 "cancel"
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Empêchement\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "event": [
@@ -352,7 +378,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-001\"\n  ],\n  \"participants\": 80,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"14:00\",\n  \"event_end\": \"16:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-001\"\n  ],\n  \"participants\": 80,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"14:00\",\n  \"event_end\": \"16:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -514,7 +540,7 @@
           ]
         },
         {
-          "name": "Check-in avant le début → 409",
+          "name": "Check-in trop tôt → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -534,7 +560,7 @@
                 "check-in"
               ]
             },
-            "description": "Le check-in n'est ouvert qu'entre le début et début + 15 min : impossible à tester ici avec l'heure réelle."
+            "description": "Le check-in n'est ouvert que de début − 15 min à début + 15 min : impossible à tester ici avec l'heure réelle."
           },
           "event": [
             {
@@ -574,7 +600,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-001\"\n  ],\n  \"participants\": 60,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"09:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-001\"\n  ],\n  \"participants\": 60,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"09:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1011,7 +1037,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1057,7 +1083,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-101\"\n  ],\n  \"participants\": 20,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1103,7 +1129,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 30,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 30,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1149,7 +1175,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"18:00\",\n  \"event_end\": \"20:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"18:00\",\n  \"event_end\": \"20:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1195,7 +1221,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{today}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{today}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1241,7 +1267,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-999\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-999\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1288,7 +1314,7 @@
             "description": "Le statut, la capacité, etc. viennent du serveur : le client ne peut pas les imposer.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"status\": \"approved\"\n}",
+              "raw": "{\n  \"room_ids\": [\n    \"R-102\"\n  ],\n  \"participants\": 10,\n  \"event_date\": \"{{eventDate}}\",\n  \"event_start\": \"10:00\",\n  \"event_end\": \"11:00\",\n  \"reason\": \"Réunion d'équipe\",\n  \"status\": \"approved\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1448,6 +1474,10 @@
               {
                 "key": "X-User-Id",
                 "value": "A-001"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
             "url": {
@@ -1461,7 +1491,16 @@
                 "cancel"
               ]
             },
-            "description": "Libère le créneau : la collection peut être relancée sur le même serveur sans conflit."
+            "description": "Libère le créneau : la collection peut être relancée sur le même serveur sans conflit.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Nettoyage de la collection\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {

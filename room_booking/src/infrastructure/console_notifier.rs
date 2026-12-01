@@ -58,6 +58,7 @@ impl Notifier for ConsoleNotifier {
     }
 
     async fn notify_cancelled(&self, booking: &Booking) {
-        self.print(format!("Réservation {} annulée, créneau libéré", describe(booking)));
+        let reason = booking.get_cancellation().map(|c| c.reason.as_str()).unwrap_or("non précisé");
+        self.print(format!("Réservation {} annulée (motif : {reason}), créneau libéré", describe(booking)));
     }
 }

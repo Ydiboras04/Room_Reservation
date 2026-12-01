@@ -28,6 +28,7 @@ pub struct SubmitBookingCommand {
     pub event_date: NaiveDate,
     pub event_start: NaiveTime,
     pub event_end: NaiveTime,
+    pub reason: String,
 }
 
 /// Use case « Soumettre la demande » :
@@ -73,6 +74,7 @@ pub async fn submit_booking(
         event_start: command.event_start,
         event_end: command.event_end,
         requested_at: clock.now(),
+        reason: command.reason,
     };
 
     let existing = repo.find_by_date(request.event_date).await?;
@@ -154,6 +156,7 @@ mod tests {
             event_date: event_date(),
             event_start: start,
             event_end: end,
+            reason: "Réunion d'équipe".into(),
         }
     }
 

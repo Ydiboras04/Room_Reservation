@@ -138,11 +138,12 @@ impl Notifier for FakeNotifier {
     }
 }
 
-/// Utilisateurs de test : A-001 (demandeur) et RESP-001 (responsable).
+/// Utilisateurs de test : A-001 et A-002 (demandeurs), RESP-001 (responsable).
 pub fn users() -> InMemoryUserRepository {
     use crate::domain::user::UserRole;
     InMemoryUserRepository::with(vec![
         User::new("A-001".into(), "User1".into(), UserRole::Applicant),
+        User::new("A-002".into(), "User2".into(), UserRole::Applicant),
         User::new("RESP-001".into(), "Chef".into(), UserRole::Responsible),
     ])
 }

@@ -120,6 +120,18 @@ pub struct SubmitBookingBody {
     pub event_start: NaiveTime,
     #[schema(value_type = String, example = "11:00")]
     pub event_end: NaiveTime,
+    /// Motif de la demande, obligatoire (500 caractères au plus).
+    #[schema(example = "Soutenance de projet")]
+    pub reason: String,
+}
+
+/// Corps de `POST /bookings/{id}/cancel`.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelBookingBody {
+    /// Motif de l'annulation, obligatoire (500 caractères au plus).
+    #[schema(example = "Salle indisponible : travaux")]
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -157,6 +169,11 @@ pub struct BookingDto {
     /// Demande restée 24 h sans réponse (le statut reste `requested`).
     pub expired: bool,
     pub checked_in: bool,
+    pub reason: String,
+    /// Id de l'utilisateur qui a annulé (demandeur ou responsable), si annulée.
+    pub cancelled_by: Option<String>,
+    /// Motif de l'annulation, si annulée.
+    pub cancellation_reason: Option<String>,
 }
 
 impl From<&Booking> for BookingDto {
@@ -173,6 +190,9 @@ impl From<&Booking> for BookingDto {
             requested_at: booking.get_requested_at(),
             expired: booking.is_expired(),
             checked_in: booking.is_checked_in(),
+            reason: booking.get_reason().to_string(),
+            cancelled_by: booking.get_cancellation().map(|c| c.cancelled_by.clone()),
+            cancellation_reason: booking.get_cancellation().map(|c| c.reason.clone()),
         }
     }
 }
@@ -265,7 +285,7 @@ pub struct AvailabilityDto {
     pub busy: Vec<BusySlotDto>,
 }
 
-/// Créneau occupé (sans le demandeur ni l'id de la réservation).
+/// Créneau occupé (sans le demandeur ni l'id de la réservation), avec sa raison.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BusySlotDto {
     #[schema(value_type = String, example = "10:00:00")]
@@ -274,6 +294,9 @@ pub struct BusySlotDto {
     pub end: NaiveTime,
     /// `requested` (en attente) ou `approved`.
     pub status: BookingStatusDto,
+    /// Motif de la réservation.
+    #[schema(example = "Soutenance de projet")]
+    pub reason: String,
 }
 
 impl From<&RoomAvailability> for AvailabilityDto {
@@ -290,6 +313,6 @@ impl From<&RoomAvailability> for AvailabilityDto {
 
 impl From<&BusySlot> for BusySlotDto {
     fn from(slot: &BusySlot) -> Self {
-        Self { start: slot.start, end: slot.end, status: slot.status.into() }
+        Self { start: slot.start, end: slot.end, status: slot.status.into(), reason: slot.reason.clone() }
     }
 }

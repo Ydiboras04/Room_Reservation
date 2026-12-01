@@ -103,7 +103,7 @@ mod tests {
     #[tokio::test]
     async fn early_check_in_is_refused_and_nothing_changes() {
         let repo = repo_with_approved_booking();
-        let clock = FixedClock(event_date().and_time(t(9, 50)));
+        let clock = FixedClock(event_date().and_time(t(9, 40)));
 
         let result = check_in("B-001", "A-001", &repo, &clock).await;
 

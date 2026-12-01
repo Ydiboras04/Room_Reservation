@@ -23,13 +23,16 @@ pub struct RoomAvailability {
 }
 
 /// Créneau occupé. Volontairement sans l'id de la réservation ni le demandeur :
-/// n'importe qui peut consulter le planning d'une salle.
+/// n'importe qui peut consulter le planning d'une salle. La raison est affichée
+/// pour savoir ce qui occupe la salle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BusySlot {
     pub start: NaiveTime,
     pub end: NaiveTime,
     /// `Requested` (en attente de validation) ou `Approved`.
     pub status: BookingStatus,
+    /// Motif de la réservation (ex. « Soutenance de projet »).
+    pub reason: String,
 }
 
 /// Planning d'une salle pour une date : permet à l'interface d'afficher les créneaux libres
@@ -53,7 +56,12 @@ pub async fn room_availability(
         .await?
         .iter()
         .filter(|b| b.blocks_slot() && uses_room(b, room_id))
-        .map(|b| BusySlot { start: b.get_event_start(), end: b.get_event_end(), status: *b.get_status() })
+        .map(|b| BusySlot {
+            start: b.get_event_start(),
+            end: b.get_event_end(),
+            status: *b.get_status(),
+            reason: b.get_reason().to_string(),
+        })
         .collect();
     busy.sort_by_key(|slot| slot.start);
 
@@ -101,8 +109,8 @@ mod tests {
         assert_eq!(
             availability.busy,
             vec![
-                BusySlot { start: t(9, 0), end: t(10, 0), status: BookingStatus::Requested },
-                BusySlot { start: t(14, 0), end: t(15, 0), status: BookingStatus::Approved },
+                BusySlot { start: t(9, 0), end: t(10, 0), status: BookingStatus::Requested, reason: "Réunion d'équipe".into() },
+                BusySlot { start: t(14, 0), end: t(15, 0), status: BookingStatus::Approved, reason: "Réunion d'équipe".into() },
             ]
         );
     }

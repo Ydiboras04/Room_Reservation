@@ -20,11 +20,17 @@ pub const SLOT_STEP_MINUTES: i64 = 30;
 pub const MIN_LEAD_HOURS: i64 = 24;
 pub const MAX_LEAD_DAYS: i64 = 30;
 
-// R6 : délai d'annulation
-pub const MIN_CANCELLATION_HOURS: i64 = 2;
+// R6 : le demandeur annule au plus tard 2 jours (48 h) avant le début, avec un motif.
+// Le responsable peut annuler à tout moment, avec un motif.
+pub const MIN_CANCELLATION_HOURS: i64 = 48;
 
-// Check-in : au-delà de 15 min après le début sans check-in, les salles sont libérées
+// Check-in : ouvert 15 min avant le début ; au-delà de 15 min après le début sans check-in,
+// les salles sont libérées
+pub const CHECK_IN_OPENS_BEFORE_MINUTES: i64 = 15;
 pub const CHECK_IN_GRACE_MINUTES: i64 = 15;
+
+// Raison de la demande : obligatoire, 500 caractères au plus
+pub const REASON_MAX_CHARS: usize = 500;
 
 // Rappel envoyé au demandeur 1h avant le début
 pub const REMINDER_BEFORE_HOURS: i64 = 1;
@@ -52,19 +58,42 @@ pub struct Booking {
     checked_in: bool,
     reminder_sent: bool,
     requested_at: NaiveDateTime,
+    /// Motif donné par le demandeur (aide le responsable à valider).
+    reason: String,
+    /// Renseignée quand la réservation est annulée : par qui et pourquoi.
+    cancellation: Option<Cancellation>,
+}
+
+/// Qui a annulé la réservation (demandeur ou responsable) et pourquoi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cancellation {
+    pub cancelled_by: String,
+    pub reason: String,
 }
 
 impl Booking {
-    pub fn new (id: String, applicant: User, rooms: Vec<Room>, status: BookingStatus, participants: u8, event_date: NaiveDate, event_start: NaiveTime, event_end: NaiveTime, requested_at: NaiveDateTime) -> Result<Self, BookingError> {
+    pub fn new (id: String, applicant: User, rooms: Vec<Room>, status: BookingStatus, participants: u8, event_date: NaiveDate, event_start: NaiveTime, event_end: NaiveTime, requested_at: NaiveDateTime, reason: String) -> Result<Self, BookingError> {
         Self::check_rooms(&rooms)?;
+        let reason = Self::check_reason(&reason)?;
         Self::check_slot(event_start, event_end)?;                       // R1
         Self::check_capacity(&rooms, participants)?;                     // R2
         Self::check_lead_time(event_date.and_time(event_start), requested_at)?; // R4
 
         Ok(Self{
             id, applicant, rooms, status, participants, event_date, event_start, event_end,
-            expired: false, checked_in: false, reminder_sent: false, requested_at
+            expired: false, checked_in: false, reminder_sent: false, requested_at, reason, cancellation: None
         })
+    }
+
+    /// Raison obligatoire (espaces retirés), au plus `REASON_MAX_CHARS` caractères.
+    fn check_reason(reason: &str) -> Result<String, BookingError> {
+        Self::clean_text(reason).ok_or(BookingError::InvalidReason)
+    }
+
+    /// Texte libre obligatoire : espaces retirés, non vide, au plus `REASON_MAX_CHARS` caractères.
+    fn clean_text(text: &str) -> Option<String> {
+        let text = text.trim();
+        (!text.is_empty() && text.chars().count() <= REASON_MAX_CHARS).then(|| text.to_string())
     }
 
     /// Au moins une salle, et pas deux fois la même.
@@ -140,6 +169,7 @@ impl Booking {
             start,
             end,
             self.requested_at,
+            self.reason.clone(),
         )
     }
 
@@ -177,6 +207,14 @@ impl Booking {
 
     pub fn get_requested_at(&self) -> NaiveDateTime {
         self.requested_at
+    }
+
+    pub fn get_reason(&self) -> &str {
+        &self.reason
+    }
+
+    pub fn get_cancellation(&self) -> Option<&Cancellation> {
+        self.cancellation.as_ref()
     }
 
     pub fn is_expired(&self) -> bool {
@@ -271,21 +309,43 @@ impl Booking {
         Ok(())
     }
 
-    /// R6 : annulation possible seulement jusqu'à 2h avant le début.
+    /// R6 : annulation par le demandeur, avec un motif, au plus tard 2 jours (48 h) avant le début.
     /// Seule une réservation en attente ou approuvée peut être annulée.
-    pub fn cancel(&mut self, now: NaiveDateTime) -> Result<(), BookingError> {
-        if !matches!(self.status, BookingStatus::Requested | BookingStatus::Approved) {
-            return Err(BookingError::CannotCancel(self.status));
-        }
+    pub fn cancel(&mut self, now: NaiveDateTime, reason: &str) -> Result<(), BookingError> {
+        self.ensure_cancellable()?;
         if now > self.event_start_at() - TimeDelta::hours(MIN_CANCELLATION_HOURS) {
             return Err(BookingError::AnnulationTooLate);
         }
-        self.set_status(BookingStatus::Cancelled);
-        self.release_rooms();
+        let reason = Self::clean_text(reason).ok_or(BookingError::InvalidCancellationReason)?;
+        let applicant_id = self.applicant.get_id().to_string();
+        self.set_cancelled(applicant_id, reason);
         Ok(())
     }
 
-    /// Check-in du demandeur : possible entre le début de l'événement et 15 min après,
+    /// Annulation sans délai (R6 ne s'applique pas) : réservée au responsable,
+    /// qui passe par `User::cancel_booking`. Valable aussi pour une réservation déjà approuvée.
+    pub(crate) fn cancel_without_delay(&mut self, cancelled_by: &str, reason: &str) -> Result<(), BookingError> {
+        self.ensure_cancellable()?;
+        let reason = Self::clean_text(reason).ok_or(BookingError::InvalidCancellationReason)?;
+        self.set_cancelled(cancelled_by.to_string(), reason);
+        Ok(())
+    }
+
+    /// Seule une réservation en attente ou approuvée peut être annulée.
+    fn ensure_cancellable(&self) -> Result<(), BookingError> {
+        if !matches!(self.status, BookingStatus::Requested | BookingStatus::Approved) {
+            return Err(BookingError::CannotCancel(self.status));
+        }
+        Ok(())
+    }
+
+    fn set_cancelled(&mut self, cancelled_by: String, reason: String) {
+        self.set_status(BookingStatus::Cancelled);
+        self.release_rooms();
+        self.cancellation = Some(Cancellation { cancelled_by, reason });
+    }
+
+    /// Check-in du demandeur : possible de 15 min avant le début de l'événement à 15 min après,
     /// uniquement pour une réservation approuvée.
     pub fn check_in(&mut self, now: NaiveDateTime) -> Result<(), BookingError> {
         if self.checked_in {
@@ -294,7 +354,7 @@ impl Booking {
         if self.status != BookingStatus::Approved {
             return Err(BookingError::CheckInNotApproved(self.status));
         }
-        if now < self.event_start_at() {
+        if now < self.event_start_at() - TimeDelta::minutes(CHECK_IN_OPENS_BEFORE_MINUTES) {
             return Err(BookingError::CheckInTooEarly);
         }
         if now > self.event_start_at() + TimeDelta::minutes(CHECK_IN_GRACE_MINUTES) {
@@ -386,6 +446,7 @@ pub(crate) mod tests {
             start,
             end,
             requested_at(),
+            "Réunion d'équipe".into(),
         )
     }
 
@@ -400,12 +461,18 @@ pub(crate) mod tests {
             start,
             end,
             requested_at(),
+            "Réunion d'équipe".into(),
         )
         .unwrap()
     }
 
     pub(crate) fn booking_with_status(status: BookingStatus) -> Booking {
         booking("B-001", amphi(), status, t(10, 0), t(12, 0))
+    }
+
+    /// Instant situé `delta` avant le début (10h) des réservations de test.
+    pub(crate) fn before_start(delta: TimeDelta) -> NaiveDateTime {
+        event_date().and_time(t(10, 0)) - delta
     }
 
     // ---------- R1 : créneau valide ----------
@@ -466,6 +533,7 @@ pub(crate) mod tests {
             t(10, 0),
             t(11, 0),
             requested_at(),
+            "Réunion d'équipe".into(),
         );
         assert!(matches!(result, Err(BookingError::ParticipantsSmallerThanRoomCapacity)));
     }
@@ -482,8 +550,45 @@ pub(crate) mod tests {
             t(10, 0),
             t(11, 0),
             requested_at(),
+            "Réunion d'équipe".into(),
         );
         assert!(result.is_ok());
+    }
+
+    // ---------- raison ----------
+
+    fn booking_with_reason(reason: &str) -> Result<Booking, BookingError> {
+        Booking::new(
+            "B-001".into(),
+            applicant(),
+            vec![salle_101()],
+            BookingStatus::Requested,
+            10,
+            event_date(),
+            t(10, 0),
+            t(11, 0),
+            requested_at(),
+            reason.into(),
+        )
+    }
+
+    #[test]
+    fn reason_is_required() {
+        assert!(matches!(booking_with_reason(""), Err(BookingError::InvalidReason)));
+        assert!(matches!(booking_with_reason("   "), Err(BookingError::InvalidReason)));
+    }
+
+    #[test]
+    fn reason_is_trimmed() {
+        let b = booking_with_reason("  Soutenance  ").unwrap();
+
+        assert_eq!(b.get_reason(), "Soutenance");
+    }
+
+    #[test]
+    fn reason_longer_than_500_chars_is_rejected() {
+        assert!(booking_with_reason(&"é".repeat(500)).is_ok());
+        assert!(matches!(booking_with_reason(&"é".repeat(501)), Err(BookingError::InvalidReason)));
     }
 
     // ---------- R3 : conflit ----------
@@ -558,6 +663,7 @@ pub(crate) mod tests {
             t(10, 0),
             t(11, 0),
             requested,
+            "Réunion d'équipe".into(),
         );
         assert!(matches!(result, Err(BookingError::RequestTooLateOrTooEarly)));
     }
@@ -575,6 +681,7 @@ pub(crate) mod tests {
             t(10, 0),
             t(11, 0),
             requested,
+            "Réunion d'équipe".into(),
         );
         assert!(matches!(result, Err(BookingError::RequestTooLateOrTooEarly)));
     }
@@ -592,6 +699,7 @@ pub(crate) mod tests {
             t(10, 0),
             t(11, 0),
             requested,
+            "Réunion d'équipe".into(),
         );
         assert!(result.is_ok());
     }
@@ -599,24 +707,44 @@ pub(crate) mod tests {
     // ---------- R6 : annulation ----------
 
     #[test]
-    fn r6_cancellation_less_than_2h_before_is_rejected() {
-        // Réservation à 10h, annulation à 8h30
+    fn r6_cancellation_less_than_2_days_before_is_rejected() {
         let mut b = booking_with_status(BookingStatus::Approved);
-        let now = event_date().and_time(t(8, 30));
+        let now = before_start(TimeDelta::hours(47));
 
-        let result = b.cancel(now);
+        let result = b.cancel(now, "Empêchement");
 
         assert!(matches!(result, Err(BookingError::AnnulationTooLate)));
         assert_eq!(*b.get_status(), BookingStatus::Approved);
     }
 
     #[test]
-    fn r6_cancellation_exactly_2h_before_is_accepted() {
+    fn r6_cancellation_exactly_2_days_before_is_accepted() {
         let mut b = booking_with_status(BookingStatus::Approved);
-        let now = event_date().and_time(t(8, 0));
+        let now = before_start(TimeDelta::hours(48));
 
-        assert!(b.cancel(now).is_ok());
+        assert!(b.cancel(now, "Empêchement").is_ok());
         assert_eq!(*b.get_status(), BookingStatus::Cancelled);
+    }
+
+    #[test]
+    fn r6_cancellation_requires_a_reason() {
+        let mut b = booking_with_status(BookingStatus::Approved);
+
+        let result = b.cancel(requested_at(), "   ");
+
+        assert!(matches!(result, Err(BookingError::InvalidCancellationReason)));
+        assert_eq!(*b.get_status(), BookingStatus::Approved);
+    }
+
+    #[test]
+    fn cancellation_keeps_who_cancelled_and_why() {
+        let mut b = booking_with_status(BookingStatus::Approved);
+
+        b.cancel(requested_at(), "  Cours déplacé ").unwrap();
+
+        let cancellation = b.get_cancellation().unwrap();
+        assert_eq!(cancellation.cancelled_by, "A-001");
+        assert_eq!(cancellation.reason, "Cours déplacé");
     }
 
     // ---------- expiration (24h) ----------
@@ -675,6 +803,7 @@ pub(crate) mod tests {
             t(10, 0),
             t(12, 0),
             requested_at(),
+            "Réunion d'équipe".into(),
         )
     }
 
@@ -792,7 +921,7 @@ pub(crate) mod tests {
     fn cancelling_an_approved_booking_releases_rooms() {
         let mut b = approved_booking();
 
-        b.cancel(event_date().and_time(t(7, 0))).unwrap();
+        b.cancel(requested_at(), "Empêchement").unwrap();
 
         assert!(all_free(&b));
     }
@@ -819,10 +948,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn check_in_before_event_start_is_rejected() {
+    fn check_in_opens_15_min_before_event_start() {
         let mut b = approved_booking();
 
-        let result = b.check_in(event_date().and_time(t(9, 59)));
+        b.check_in(event_date().and_time(t(9, 45))).unwrap();
+
+        assert!(b.is_checked_in());
+    }
+
+    #[test]
+    fn check_in_more_than_15_min_before_event_start_is_rejected() {
+        let mut b = approved_booking();
+
+        let result = b.check_in(event_date().and_time(t(9, 44)));
 
         assert!(matches!(result, Err(BookingError::CheckInTooEarly)));
     }
@@ -864,7 +1002,7 @@ pub(crate) mod tests {
     fn cancelling_a_declined_booking_is_rejected() {
         let mut b = booking_with_status(BookingStatus::Declined);
 
-        let result = b.cancel(event_date().and_time(t(7, 0)));
+        let result = b.cancel(requested_at(), "Empêchement");
 
         assert!(matches!(result, Err(BookingError::CannotCancel(BookingStatus::Declined))));
     }
@@ -872,9 +1010,9 @@ pub(crate) mod tests {
     #[test]
     fn cancelling_twice_is_rejected() {
         let mut b = booking_with_status(BookingStatus::Approved);
-        b.cancel(event_date().and_time(t(7, 0))).unwrap();
+        b.cancel(requested_at(), "Empêchement").unwrap();
 
-        let result = b.cancel(event_date().and_time(t(7, 30)));
+        let result = b.cancel(requested_at() + TimeDelta::minutes(30), "Empêchement");
 
         assert!(matches!(result, Err(BookingError::CannotCancel(BookingStatus::Cancelled))));
     }

@@ -11,7 +11,7 @@
 //! | GET     | /bookings/{id}             | demandeur, resp. |
 //! | POST    | /bookings/{id}/validate    | responsable      |
 //! | POST    | /bookings/{id}/decline     | responsable      |
-//! | POST    | /bookings/{id}/cancel      | demandeur        |
+//! | POST    | /bookings/{id}/cancel      | demandeur (R6), responsable (toute réservation, sans délai) |
 //! | POST    | /bookings/{id}/check-in    | demandeur        |
 //!
 //! L'appelant s'identifie avec l'en-tête `X-User-Id` (voir `auth`).
