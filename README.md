@@ -129,26 +129,52 @@ Tables: `users`, `rooms`, `bookings` and `booking_rooms` (the rooms of each book
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `DATABASE_URL` | *(unset)* | PostgreSQL URL. Unset: in-memory storage |
+| `JWT_SECRET` | *(random)* | Secret that signs the login tokens, 32 characters or more. Unset: a random secret at each start, so everyone must log in again after a restart. **Set it in production** |
 | `ADDR` | `127.0.0.1:3000` | Address the server listens on |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API (comma-separated) |
 
 ### Starting data
 
-Both storage modes start with these users and rooms. In memory, everything is reset on restart:
+Both storage modes start with these accounts and rooms. In memory, everything is reset on restart. The demo password is **`demo1234`** for every account: change it or remove these accounts before going to production.
 
-| Users | Rooms |
-|-------|-------|
-| `A-001` Alice (applicant) | `R-101` Salle 101: standard, 30 seats |
-| `A-002` Bob (applicant) | `R-102` Salle 102: standard, 20 seats |
-| `RESP-001` (responsible) | `R-001` Amphi A: amphitheatre, 100 seats |
+| Account (email) | User | Rooms |
+|-----------------|------|-------|
+| `alice@example.com` | `A-001` Alice (applicant) | `R-101` Salle 101: standard, 30 seats |
+| `bob@example.com` | `A-002` Bob (applicant) | `R-102` Salle 102: standard, 20 seats |
+| `responsable@example.com` | `RESP-001` (responsible) | `R-001` Amphi A: amphitheatre, 100 seats |
+
+### Creating an account
+
+There is no sign-up page: accounts are created in the database. Hash the password, then insert the user:
+
+```bash
+echo -n 'a strong password' | cargo run -q -- hash-password
+# $argon2id$v=19$m=19456,t=2,p=1$...
+```
+
+```sql
+INSERT INTO users (id, name, role, email, password_hash)
+VALUES ('A-003', 'Chloé', 'applicant', 'chloe@example.com', '$argon2id$v=19$...');
+```
+
+`role` is `applicant` or `responsible`. Emails are unique, whatever their case.
 
 ## Using the API
 
-There is no login yet. The caller gives their user id in the **`X-User-Id`** header. In Swagger UI, click **Authorize** and enter an id such as `A-001`.
+**Log in** with an email and a password. The API returns a token (JWT), valid for 8 hours:
 
 ```bash
+curl -X POST http://127.0.0.1:3000/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"alice@example.com","password":"demo1234"}'
+# {"access_token":"eyJ...","token_type":"Bearer","expires_at":"...","user":{"id":"A-001",...}}
+```
+
+Then send the token in the **`Authorization: Bearer`** header. In Swagger UI, call `/auth/login`, copy `access_token`, click **Authorize** and paste it.
+
+```bash
+TOKEN=eyJ...   # the access_token above
 curl -X POST http://127.0.0.1:3000/bookings \
-  -H 'X-User-Id: A-001' -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"room_ids":["R-101"],"participants":20,"event_date":"2026-12-01","event_start":"10:00","event_end":"11:00","reason":"Soutenance de projet"}'
 ```
 
@@ -158,7 +184,9 @@ Replace `event_date` with a day between 1 and 30 days from now. Otherwise rule R
 |--------|------|-----|
 | GET | `/rooms` | anyone |
 | GET | `/rooms/{id}/availability?date=YYYY-MM-DD` | anyone |
-| GET | `/users` | anyone (temporary, until real login) |
+| POST | `/auth/login` (body: `{"email": "...", "password": "..."}`) | anyone |
+| GET | `/auth/me` | any user |
+| GET | `/users` | responsible |
 | POST | `/bookings` | applicant |
 | GET | `/bookings/mine` | any user |
 | GET | `/bookings?status=requested` | responsible |
@@ -180,7 +208,7 @@ Replace `event_date` with a day between 1 and 30 days from now. Otherwise rule R
 
 | Code | Meaning | Error codes |
 |------|---------|-------------|
-| 401 | missing or unknown user | |
+| 401 | not logged in | `invalid_credentials` (wrong email or password), `missing_token`, `invalid_token` (bad or expired token), `unknown_user` (account deleted) |
 | 403 | not allowed | |
 | 404 | not found | |
 | 409 | the current state forbids it | `slot_unavailable`, `cancellation_too_late` |
@@ -226,7 +254,7 @@ GitHub Actions, one workflow per application. Each runs only when its own files 
 | [`frontend.yml`](.github/workflows/frontend.yml) | oxlint, type check and Vite build, Docker build | same, then publishes `ghcr.io/<owner>/room-booking-web` |
 
 - **Image tags**: `latest` and `sha-<commit>`.
-- **API image**: listens on port 3000. Set `DATABASE_URL` and `CORS_ORIGINS`.
+- **API image**: listens on port 3000. Set `DATABASE_URL`, `JWT_SECRET` and `CORS_ORIGINS`.
 - **Frontend image**: nginx on port 80. The API URL is fixed at build time from the repository variable `VITE_API_URL` (default `http://127.0.0.1:3000`).
 
 ```bash
@@ -239,7 +267,7 @@ docker run -p 8080:80 ghcr.io/<owner>/room-booking-web
 - [x] Frontend (React + TypeScript)
 - [x] PostgreSQL database instead of in-memory storage
 - [x] CI/CD (GitHub Actions, images on GHCR)
-- [ ] Real login, replacing the `X-User-Id` header
+- [x] Real login (email + password, JWT), replacing the `X-User-Id` header
 - [ ] Email notifications instead of console output
 - [ ] Pagination for the booking lists
 

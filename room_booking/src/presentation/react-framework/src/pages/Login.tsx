@@ -6,20 +6,22 @@ import { Glow } from '../components/Glow'
 import { Input } from '../components/Input'
 import { Logo } from '../components/Logo'
 import { useAuth } from '../hooks/useAuth'
-import { getUsers } from '../services'
+import { login as loginRequest } from '../services'
 import type { User } from '../services/types'
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../utils/constants'
 
 const HOME = { applicant: '/rooms', responsible: '/requests' }
 
 /*
- * No password yet: the backend has no authentication (it trusts the X-User-Id header).
- * The identifier is checked against the list of users; a password field comes with real auth.
+ * Email + password, checked by the API (POST /auth/login), which returns a JWT.
+ * If the API is unreachable, the demo accounts still work with the test data (memory adapter).
  */
 export function Login() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [identifier, setIdentifier] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -32,19 +34,21 @@ export function Login() {
     setChecking(true)
     setError(null)
     try {
-      const wanted = identifier.trim().toLowerCase()
-      const found = (await getUsers()).find((u) => u.id.toLowerCase() === wanted || u.name.toLowerCase() === wanted)
-      if (!found) {
-        setError('Identifiant inconnu.')
-        return
-      }
-      login(found)
-      navigate(goTo(found), { replace: true })
+      const session = await loginRequest(email, password)
+      login(session)
+      navigate(goTo(session.user), { replace: true })
     } catch (err) {
       setError((err as Error).message)
+      setPassword('')
     } finally {
       setChecking(false)
     }
+  }
+
+  const fillDemo = (demoEmail: string) => {
+    setEmail(demoEmail)
+    setPassword(DEMO_PASSWORD)
+    setError(null)
   }
 
   return (
@@ -59,13 +63,22 @@ export function Login() {
 
         <form onSubmit={submit} className="flex w-full flex-col gap-4 text-left">
           <Input
-            label="Identifiant"
+            label="Email"
+            type="email"
             required
             autoFocus
             autoComplete="username"
-            placeholder="Ex. : A-001"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="vous@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Input
+            label="Mot de passe"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
           />
           {error && <Alert tone="rose" title="Connexion impossible">{error}</Alert>}
           <Button type="submit" disabled={checking} className="h-13 text-base">
@@ -73,9 +86,21 @@ export function Login() {
           </Button>
         </form>
 
-        <p className="text-xs text-muted">
-          Comptes de test : A-001 (Alice), A-002 (Bob), RESP-001 (Responsable).
-        </p>
+        <div className="flex flex-col gap-2 text-xs text-muted">
+          Comptes de démonstration (mot de passe {DEMO_PASSWORD}) :
+          <div className="flex flex-wrap justify-center gap-2">
+            {DEMO_ACCOUNTS.map((account) => (
+              <button
+                key={account.email}
+                type="button"
+                onClick={() => fillDemo(account.email)}
+                className="cursor-pointer rounded-full border border-white/12 px-3 py-1.5 text-fg hover:border-lilac"
+              >
+                {account.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <Link to="/rooms" className="text-sm text-lilac hover:underline">
           Continuer sans compte : voir les salles
         </Link>

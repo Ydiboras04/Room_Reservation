@@ -1,4 +1,4 @@
-import { CLOSING_HOUR, OPENING_HOUR, REASON_MAX_CHARS } from '../utils/constants'
+import { CLOSING_HOUR, DEMO_ACCOUNTS, DEMO_PASSWORD, OPENING_HOUR, REASON_MAX_CHARS } from '../utils/constants'
 import { applicantCanCancel, checkInWindow, isoDate, toMinutes } from '../utils/format'
 import { loadUser } from '../utils/storage'
 import { ApiError } from './api'
@@ -9,6 +9,9 @@ import type { Booking, Room, TimeSlot, User } from './types'
  * Adapter with test data kept in memory (lost on page reload).
  * Same seed as the backend (main.rs). The rules are simplified: room, reason, capacity, conflicts,
  * statuses, the check-in window and cancellation (2 days, reason). The 24h-ahead limit is left to the backend.
+ *
+ * Login: only the demo accounts, with the demo password. The token is a placeholder that the real
+ * API refuses, so when the API is back the user is asked to log in again for real.
  */
 
 const users: User[] = [
@@ -51,9 +54,11 @@ const copy = <T>(value: T): T => structuredClone(value)
 
 function currentUser(): User {
   const user = users.find((u) => u.id === loadUser()?.id)
-  if (!user) throw new ApiError('unknown_user', 'choisissez un profil pour continuer')
+  if (!user) throw new ApiError('missing_token', 'connectez-vous pour continuer')
   return user
 }
+
+const OFFLINE_SESSION_HOURS = 8
 
 function findBooking(id: string): Booking {
   const booking = bookings.find((b) => b.id === id)
@@ -85,9 +90,20 @@ function toTime(minutes: number) {
 // ---------- adapter ----------
 
 export const memoryAdapter: DataSource = {
+  login: async (email, password) => {
+    const account = DEMO_ACCOUNTS.find((a) => a.email === email.trim().toLowerCase())
+    const user = users.find((u) => u.id === account?.userId)
+    if (!user || password !== DEMO_PASSWORD) throw new ApiError('invalid_credentials', 'email ou mot de passe incorrect')
+    const expiresAt = new Date(Date.now() + OFFLINE_SESSION_HOURS * 3600_000).toISOString()
+    return { token: 'offline-demo', expiresAt, user: copy(user) }
+  },
+
   getRooms: async () => copy(rooms),
 
-  getUsers: async () => copy(users),
+  getUsers: async () => {
+    if (currentUser().role !== 'responsible') throw new ApiError('missing_role', "vous n'avez pas le rôle Responsable")
+    return copy(users)
+  },
 
   getAvailability: async (roomId, date) => {
     const room = rooms.find((r) => r.id === roomId)

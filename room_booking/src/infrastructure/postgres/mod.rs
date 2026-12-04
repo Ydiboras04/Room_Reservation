@@ -21,10 +21,12 @@ use crate::{
 };
 
 mod booking_repository;
+mod credential_repository;
 mod room_repository;
 mod user_repository;
 
 pub use booking_repository::PgBookingRepository;
+pub use credential_repository::PgCredentialRepository;
 pub use room_repository::PgRoomRepository;
 pub use user_repository::PgUserRepository;
 

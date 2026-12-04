@@ -1,10 +1,6 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../hooks/useAuth'
-import { useFetch } from '../hooks/useFetch'
-import { useOffline } from '../hooks/useOffline'
-import { getUsers } from '../services'
 import type { User } from '../services/types'
-import { ROLE_LABEL } from '../utils/constants'
 import { Logo } from './Logo'
 
 const LINKS = {
@@ -21,7 +17,6 @@ const LINKS = {
 
 export function Navbar() {
   const { user } = useAuth()
-  const offline = useOffline()
 
   return (
     <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-6">
@@ -44,8 +39,7 @@ export function Navbar() {
         ))}
       </nav>
 
-      {/* Test data (API unreachable): quick profile switch. Otherwise: real login. */}
-      {offline ? <ProfileSwitcher /> : <Account user={user} />}
+      <Account user={user} />
     </header>
   )
 }
@@ -83,35 +77,5 @@ function Account({ user }: { user: User | null }) {
         Se déconnecter
       </button>
     </div>
-  )
-}
-
-function ProfileSwitcher() {
-  const { user, login, logout } = useAuth()
-  const { data: users } = useFetch(getUsers)
-  const profiles = users ?? (user ? [user] : [])
-
-  const choose = (id: string) => {
-    const chosen = profiles.find((u) => u.id === id)
-    if (chosen) login(chosen)
-    else logout()
-  }
-
-  return (
-    <label className="flex items-center gap-2 text-sm text-muted">
-      Profil de test
-      <select
-        value={user?.id ?? ''}
-        onChange={(e) => choose(e.target.value)}
-        className="h-10 cursor-pointer rounded-full border border-white/12 bg-white/6 px-3 font-semibold text-fg outline-none focus:border-lilac"
-      >
-        <option value="">Visiteur</option>
-        {profiles.map((u) => (
-          <option key={u.id} value={u.id}>
-            {u.name} · {ROLE_LABEL[u.role]}
-          </option>
-        ))}
-      </select>
-    </label>
   )
 }

@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["macros"] }
 chrono = { version = "0.4.45", features = ["serde"] }
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros"] }
@@ -19,3 +21,11 @@ uuid = { version = "1.29.3", features = ["v4"] }
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }
+
+# Argon2 est volontairement coûteux : sans optimisation, chaque hachage prendrait
+# plusieurs secondes en debug (tests, cargo run).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

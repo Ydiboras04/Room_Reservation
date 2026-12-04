@@ -14,9 +14,12 @@ use tower::ServiceExt;
 use utoipa::OpenApi;
 
 use crate::{
-    application::fakes::{
-        FailingRepository, FakeNotifier, FixedClock, InMemoryBookingRepository, InMemoryRoomRepository,
-        InMemoryUserRepository, Notification,
+    application::{
+        fakes::{
+            FailingRepository, FakeHasher, FakeNotifier, FixedClock, InMemoryBookingRepository,
+            InMemoryCredentialRepository, InMemoryRoomRepository, InMemoryUserRepository, Notification,
+        },
+        ports::Credentials,
     },
     domain::{
         booking::{
@@ -26,8 +29,8 @@ use crate::{
         user::{User, UserRole},
     },
     infrastructure::{
-        http::{ApiDoc, DOCS_PATH, SPEC_PATH, USER_ID_HEADER, cors_layer, parse_origins, router},
-        state::{Adapters, AppState},
+        http::{ApiDoc, DOCS_PATH, SPEC_PATH, TOKEN_TTL, TokenService, cors_layer, parse_origins, router},
+        state::{Adapters, AppState, Auth},
     },
 };
 
@@ -37,8 +40,10 @@ impl Adapters for TestAdapters {
     type Users = InMemoryUserRepository;
     type Rooms = InMemoryRoomRepository;
     type Bookings = InMemoryBookingRepository;
+    type Credentials = InMemoryCredentialRepository;
     type Notifier = FakeNotifier;
     type Clock = FixedClock;
+    type Hasher = FakeHasher;
 }
 
 /// Comme `TestAdapters`, mais le stockage des réservations est en panne.
@@ -48,8 +53,10 @@ impl Adapters for BrokenStorage {
     type Users = InMemoryUserRepository;
     type Rooms = InMemoryRoomRepository;
     type Bookings = FailingRepository;
+    type Credentials = InMemoryCredentialRepository;
     type Notifier = FakeNotifier;
     type Clock = FixedClock;
+    type Hasher = FakeHasher;
 }
 
 fn users() -> InMemoryUserRepository {
@@ -58,6 +65,26 @@ fn users() -> InMemoryUserRepository {
         User::new("A-002".into(), "User2".into(), UserRole::Applicant),
         User::new("RESP-001".into(), "Chef".into(), UserRole::Responsible),
     ])
+}
+
+const SECRET: &[u8] = b"secret des tests HTTP, au moins 32 octets";
+
+/// Alice (A-001) se connecte avec `alice@example.com` / `secret` ; le responsable avec
+/// `chef@example.com` / `secret`. A-002 n'a pas d'identifiants.
+fn auth<A: Adapters<Credentials = InMemoryCredentialRepository, Hasher = FakeHasher>>() -> Auth<A> {
+    let account = |user_id: &str, email: &str| Credentials {
+        user_id: user_id.into(),
+        email: email.into(),
+        password_hash: FakeHasher::hash("secret"),
+    };
+    Auth {
+        credentials: InMemoryCredentialRepository::with(vec![
+            account("A-001", "alice@example.com"),
+            account("RESP-001", "chef@example.com"),
+        ]),
+        hasher: FakeHasher::default(),
+        tokens: TokenService::new(SECRET, TOKEN_TTL).unwrap(),
+    }
 }
 
 fn rooms() -> InMemoryRoomRepository {
@@ -72,6 +99,7 @@ fn app_at(now: NaiveDateTime, bookings: Vec<Booking>) -> Arc<AppState<TestAdapte
         InMemoryBookingRepository::with(bookings),
         FakeNotifier::default(),
         FixedClock(now),
+        auth(),
     ))
 }
 
@@ -94,8 +122,9 @@ async fn call<A: Adapters>(
     body: Option<String>,
 ) -> Reply {
     let mut request = Request::builder().method(method).uri(uri);
+    // L'utilisateur est authentifié par un jeton émis pour son id (comme après `/auth/login`).
     if let Some(user) = user {
-        request = request.header(USER_ID_HEADER, user);
+        request = request.header(header::AUTHORIZATION, bearer(state, user));
     }
     let request = match body {
         Some(body) => request.header(header::CONTENT_TYPE, "application/json").body(Body::from(body)),
@@ -109,6 +138,20 @@ async fn call<A: Adapters>(
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let json = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
     Reply { status, headers, json }
+}
+
+fn bearer<A: Adapters>(state: &Arc<AppState<A>>, user_id: &str) -> String {
+    format!("Bearer {}", state.auth.tokens.issue(user_id).token)
+}
+
+/// Requête avec un en-tête Authorization choisi par le test (jeton absent, faux…).
+async fn call_with_authorization(uri: &str, authorization: &str) -> Reply {
+    let request = Request::builder().uri(uri).header(header::AUTHORIZATION, authorization).body(Body::empty()).unwrap();
+    let response = router(app()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Reply { status, headers, json: serde_json::from_slice(&bytes).unwrap() }
 }
 
 /// Demande de salle(s) le jour de l'événement de test, faite par `user`.
@@ -178,17 +221,36 @@ async fn amphi_booking_is_created_pending_approval() {
 }
 
 #[tokio::test]
-async fn missing_user_header_is_401() {
+async fn missing_token_is_401() {
     let body = json!({ "room_ids": ["R-101"], "participants": 20, "event_date": event_date(), "event_start": "10:00", "event_end": "11:00", "reason": "Réunion" });
 
     let reply = call(&app(), Method::POST, "/bookings", None, Some(body.to_string())).await;
 
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(reply.json["error"], "missing_user");
+    assert_eq!(reply.json["error"], "missing_token");
 }
 
 #[tokio::test]
-async fn unknown_user_is_401() {
+async fn invalid_or_foreign_token_is_401() {
+    let foreign = TokenService::new(b"secret d'un autre serveur, 32 octets ou +", TOKEN_TTL).unwrap();
+    let cases = [
+        "Bearer pas-un-jeton".to_string(),
+        format!("Bearer {}", foreign.issue("A-001").token),
+        // Ancien schéma : l'id en clair n'est plus accepté.
+        "A-001".to_string(),
+    ];
+    for authorization in cases {
+        let reply = call_with_authorization("/bookings/mine", &authorization).await;
+
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{authorization}");
+        let expected = if authorization.starts_with("Bearer ") { "invalid_token" } else { "missing_token" };
+        assert_eq!(reply.json["error"], expected, "{authorization}");
+    }
+}
+
+#[tokio::test]
+/// Jeton authentique mais compte supprimé depuis son émission.
+async fn token_of_a_deleted_user_is_401() {
     let reply = submit(&app(), "U-404", &["R-101"], 20, "10:00", "11:00").await;
 
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
@@ -402,6 +464,7 @@ async fn storage_failure_is_500_without_leaking_details() {
         FailingRepository,
         FakeNotifier::default(),
         FixedClock(requested_at()),
+        auth(),
     ));
 
     let reply = submit(&state, "A-001", &["R-101"], 20, "10:00", "11:00").await;
@@ -414,13 +477,79 @@ async fn storage_failure_is_500_without_leaking_details() {
 
 // ---------- listes ----------
 
-#[tokio::test]
-async fn users_are_listed_for_the_login_screen() {
-    let reply = call(&app(), Method::GET, "/users", None, None).await;
+// ---------- authentification ----------
 
+async fn login(email: &str, password: &str) -> Reply {
+    let body = json!({ "email": email, "password": password });
+    call(&app(), Method::POST, "/auth/login", None, Some(body.to_string())).await
+}
+
+#[tokio::test]
+async fn login_returns_a_token_that_authenticates_the_user() {
+    let state = app();
+    let body = json!({ "email": "alice@example.com", "password": "secret" });
+    let reply = call(&state, Method::POST, "/auth/login", None, Some(body.to_string())).await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json["token_type"], "Bearer");
+    assert_eq!(reply.json["user"], json!({ "id": "A-001", "name": "User1", "role": "applicant" }));
+    assert!(reply.json["expires_at"].is_string());
+
+    // Le jeton reçu suffit pour les appels suivants.
+    let token = reply.json["access_token"].as_str().unwrap();
+    let request = Request::builder()
+        .uri("/auth/me")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let me: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(me["id"], "A-001");
+}
+
+#[tokio::test]
+async fn wrong_password_and_unknown_email_are_the_same_401() {
+    let wrong_password = login("alice@example.com", "nope").await;
+    let unknown_email = login("personne@example.com", "secret").await;
+
+    for reply in [&wrong_password, &unknown_email] {
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(reply.json["error"], "invalid_credentials");
+        assert!(reply.json.get("access_token").is_none());
+    }
+    assert_eq!(wrong_password.json, unknown_email.json);
+}
+
+#[tokio::test]
+async fn login_without_password_is_422() {
+    let reply = call(&app(), Method::POST, "/auth/login", None, Some(json!({ "email": "alice@example.com" }).to_string())).await;
+
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.json["error"], "invalid_body");
+}
+
+#[tokio::test]
+async fn me_requires_a_token() {
+    let reply = call(&app(), Method::GET, "/auth/me", None, None).await;
+
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(reply.json["error"], "missing_token");
+}
+
+#[tokio::test]
+async fn users_are_listed_for_the_responsible_only() {
+    let reply = call(&app(), Method::GET, "/users", Some("RESP-001"), None).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(reply.json[0], json!({ "id": "A-001", "name": "User1", "role": "applicant" }));
     assert_eq!(reply.json[2]["role"], "responsible");
+
+    let applicant = call(&app(), Method::GET, "/users", Some("A-001"), None).await;
+    assert_eq!(applicant.status, StatusCode::FORBIDDEN);
+    assert_eq!(applicant.json["error"], "missing_role");
+
+    let anonymous = call(&app(), Method::GET, "/users", None, None).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -522,20 +651,20 @@ fn preflight(origin: &str) -> Request<Body> {
         .uri("/bookings")
         .header(header::ORIGIN, origin)
         .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type,x-user-id")
+        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type,authorization")
         .body(Body::empty())
         .unwrap()
 }
 
 #[tokio::test]
-async fn cors_preflight_allows_the_frontend_origin_and_user_header() {
+async fn cors_preflight_allows_the_frontend_origin_and_authorization_header() {
     let response = cors_call(preflight(FRONTEND)).await;
 
     assert_eq!(response.status(), StatusCode::OK);
     let headers = response.headers();
     assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], FRONTEND);
     let allowed = headers[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap();
-    assert!(allowed.contains("x-user-id") && allowed.contains("content-type"), "{allowed}");
+    assert!(allowed.contains("authorization") && allowed.contains("content-type"), "{allowed}");
 }
 
 #[tokio::test]
@@ -553,7 +682,7 @@ async fn cors_exposes_the_location_header_to_the_frontend() {
         .uri("/bookings")
         .header(header::ORIGIN, FRONTEND)
         .header(header::CONTENT_TYPE, "application/json")
-        .header(USER_ID_HEADER, "A-001")
+        .header(header::AUTHORIZATION, bearer(&app(), "A-001"))
         .body(Body::from(body.to_string()))
         .unwrap();
 
@@ -592,7 +721,7 @@ async fn every_documented_route_exists_in_the_router() {
         }
     }
 
-    assert_eq!(checked, 11, "nombre d'opérations documentées");
+    assert_eq!(checked, 13, "nombre d'opérations documentées");
 }
 
 #[tokio::test]
@@ -600,7 +729,7 @@ async fn openapi_spec_and_swagger_ui_are_served() {
     let spec = call(&app(), Method::GET, SPEC_PATH, None, None).await;
     assert_eq!(spec.status, StatusCode::OK);
     assert_eq!(spec.json["info"]["title"], "Room Booking API");
-    assert_eq!(spec.json["components"]["securitySchemes"]["user_id"]["name"], "X-User-Id");
+    assert_eq!(spec.json["components"]["securitySchemes"]["bearer"]["scheme"], "bearer");
 
     let request = Request::builder().uri(format!("{DOCS_PATH}/")).body(Body::empty()).unwrap();
     let response = router(app()).oneshot(request).await.unwrap();

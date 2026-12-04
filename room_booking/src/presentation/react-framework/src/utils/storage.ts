@@ -1,17 +1,27 @@
-import type { User } from '../services/types'
+import type { Session, User } from '../services/types'
 
-// No real authentication yet: the chosen user is kept in localStorage,
-// and `services/api.ts` sends its id in the X-User-Id header.
-const KEY = 'room-booking:user'
+// The session (JWT + user) is kept in localStorage so a page reload keeps you logged in.
+// `services/api.ts` sends the token in the `Authorization: Bearer` header.
+// Trade-off: any script running on the page could read it, so the app must stay free of XSS
+// (React escapes everything it renders; never use dangerouslySetInnerHTML with user data).
+const KEY = 'room-booking:session'
 
-export function loadUser(): User | null {
+/** The saved session, or null if there is none or it has expired. */
+export function loadSession(): Session | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const session: Session | null = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    if (!session?.token || !session.user || Date.parse(session.expiresAt) <= Date.now()) return null
+    return session
   } catch {
     return null
   }
 }
 
-export const saveUser = (user: User) => localStorage.setItem(KEY, JSON.stringify(user))
+export const loadUser = (): User | null => loadSession()?.user ?? null
 
-export const clearUser = () => localStorage.removeItem(KEY)
+export const saveSession = (session: Session) => localStorage.setItem(KEY, JSON.stringify(session))
+
+export const clearSession = () => localStorage.removeItem(KEY)
+
+/** Fired when the API refuses the saved token (expired, server restarted with a new secret…). */
+export const SESSION_EXPIRED_EVENT = 'room-booking:session-expired'
