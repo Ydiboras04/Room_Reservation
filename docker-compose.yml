@@ -1,0 +1,32 @@
+# Base PostgreSQL de développement.
+#
+#   docker compose up -d        démarre la base (données gardées dans le volume `pgdata`)
+#   docker compose down         l'arrête (les données restent)
+#   docker compose down -v      l'arrête et efface les données
+#
+# Les identifiants viennent de `.env` (copier `.env.example`), sinon des valeurs par défaut ci-dessous.
+# Le schéma n'est pas créé ici : l'API applique elle-même les migrations de
+# `room_booking/migrations` à son démarrage.
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: room-booking-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-room_booking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-room_booking}
+      POSTGRES_DB: ${POSTGRES_DB:-room_booking}
+    ports:
+      # 5433 côté machine pour ne pas gêner un Postgres déjà installé sur 5432.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -4,7 +4,9 @@ target/
 # Editor / tooling
 .vscode/
 .idea/
-.github/
 
 # OS
 .DS_Store
+
+# Local secrets (copy .env.example)
+.env

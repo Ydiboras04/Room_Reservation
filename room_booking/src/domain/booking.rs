@@ -71,7 +71,41 @@ pub struct Cancellation {
     pub reason: String,
 }
 
+/// Tout l'état d'une réservation déjà enregistrée, tel qu'un dépôt le relit (base de données…).
+/// Sert uniquement à reconstruire une `Booking` avec [`Booking::restore`].
+#[derive(Debug, Clone)]
+pub struct BookingSnapshot {
+    pub id: String,
+    pub applicant: User,
+    pub rooms: Vec<Room>,
+    pub status: BookingStatus,
+    pub participants: u8,
+    pub event_date: NaiveDate,
+    pub event_start: NaiveTime,
+    pub event_end: NaiveTime,
+    pub expired: bool,
+    pub checked_in: bool,
+    pub reminder_sent: bool,
+    pub requested_at: NaiveDateTime,
+    pub reason: String,
+    pub cancellation: Option<Cancellation>,
+}
+
 impl Booking {
+    /// Reconstruit une réservation enregistrée, sans revérifier les règles :
+    /// elles l'ont été à la création, et certaines dépendent de l'heure de la demande
+    /// (R4 échouerait une fois l'événement passé). Réservé aux dépôts.
+    pub fn restore(snapshot: BookingSnapshot) -> Self {
+        let BookingSnapshot {
+            id, applicant, rooms, status, participants, event_date, event_start, event_end,
+            expired, checked_in, reminder_sent, requested_at, reason, cancellation,
+        } = snapshot;
+        Self {
+            id, applicant, rooms, status, participants, event_date, event_start, event_end,
+            expired, checked_in, reminder_sent, requested_at, reason, cancellation,
+        }
+    }
+
     pub fn new (id: String, applicant: User, rooms: Vec<Room>, status: BookingStatus, participants: u8, event_date: NaiveDate, event_start: NaiveTime, event_end: NaiveTime, requested_at: NaiveDateTime, reason: String) -> Result<Self, BookingError> {
         Self::check_rooms(&rooms)?;
         let reason = Self::check_reason(&reason)?;
