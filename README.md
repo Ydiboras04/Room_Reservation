@@ -113,18 +113,26 @@ Without `DATABASE_URL`, data stays in memory and is lost on restart. To keep it,
 ```bash
 docker compose up -d     # from the repository root: starts PostgreSQL 17 on 127.0.0.1:5433
 cd room_booking
-DATABASE_URL=postgres://room_booking:room_booking@127.0.0.1:5433/room_booking cargo run
+cargo run                # DATABASE_URL comes from .env (otherwise set it in the shell)
 ```
 
 - **Schema**: the API applies the SQL files in [`room_booking/migrations`](room_booking/migrations) at startup. Never edit a migration that has already run: add a new one.
 - **Starting data**: the same users and rooms as in memory, added by a migration.
 - **Port 5433**: so it does not clash with a PostgreSQL already installed on 5432.
-- **Credentials**: copy `.env.example` to `.env` to change them.
+- **Credentials**: set in `.env` (see [Configuration](#configuration)).
 - **Stop it**: `docker compose down` keeps the data. `docker compose down -v` deletes it.
 
 Tables: `users`, `rooms`, `bookings` and `booking_rooms` (the rooms of each booking, in order).
 
 ### Configuration
+
+For local development, copy [`.env.example`](.env.example) to `.env` at the repository root and set a real `JWT_SECRET` (`openssl rand -base64 48`). Both `docker compose` and the API (`cargo run`, from any folder of the project) read it. `.env` is ignored by git. A variable already set in the shell wins over the file.
+
+```bash
+cp .env.example .env
+sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env
+docker compose up -d && cd room_booking && cargo run   # PostgreSQL, stable login tokens
+```
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
