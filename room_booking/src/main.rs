@@ -2,26 +2,34 @@
 //! et démarre l'API HTTP. Aucune logique métier ici.
 //!
 //! Variables d'environnement :
+//! - `JWT_SECRET` : secret de signature des jetons (32 octets minimum). Absent : secret aléatoire
+//!   tiré au démarrage (les utilisateurs doivent se reconnecter après chaque redémarrage) ;
 //! - `DATABASE_URL` : si elle est définie, les données sont dans PostgreSQL (migrations appliquées
 //!   au démarrage) ; sinon elles restent en mémoire et sont perdues à l'arrêt ;
 //! - `ADDR` : adresse d'écoute (défaut `127.0.0.1:3000`) ;
 //! - `CORS_ORIGINS` : origines autorisées à appeler l'API depuis un navigateur, séparées par
 //!   des virgules (défaut : le serveur de dev Vite, `http://localhost:5173,http://127.0.0.1:5173`).
+//!
+//! Sous-commande : `room_booking hash-password` lit un mot de passe sur l'entrée standard et
+//! affiche son empreinte Argon2, à ranger dans `users.password_hash` pour créer un compte.
 
 use std::{sync::Arc, time::Duration};
 
 use room_booking::{
+    application::ports::Credentials,
     domain::{
         room::{Room, RoomType},
         user::{User, UserRole},
     },
     infrastructure::{
-        ConsoleNotifier, SystemClock,
-        http::{DOCS_PATH, cors_layer, parse_origins, router},
-        in_memory::{InMemoryBookingRepository, InMemoryRoomRepository, InMemoryUserRepository},
-        postgres::{self, PgBookingRepository, PgRoomRepository, PgUserRepository},
+        Argon2Hasher, ConsoleNotifier, SystemClock, hash_password,
+        http::{DOCS_PATH, TOKEN_TTL, TokenService, cors_layer, parse_origins, router},
+        in_memory::{
+            InMemoryBookingRepository, InMemoryCredentialRepository, InMemoryRoomRepository, InMemoryUserRepository,
+        },
+        postgres::{self, PgBookingRepository, PgCredentialRepository, PgRoomRepository, PgUserRepository},
         scheduler::spawn_scheduled_checks,
-        state::{Adapters, AppState, InMemory, Postgres},
+        state::{Adapters, AppState, Auth, InMemory, Postgres},
     },
 };
 use tokio::net::TcpListener;
@@ -31,8 +39,15 @@ const SCHEDULED_CHECKS_PERIOD: Duration = Duration::from_secs(60);
 
 const DEFAULT_CORS_ORIGINS: &str = "http://localhost:5173,http://127.0.0.1:5173";
 
+/// Mot de passe des comptes de démonstration (en mémoire comme dans la migration `login`).
+const DEMO_PASSWORD: &str = "demo1234";
+
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("hash-password") {
+        return print_password_hash();
+    }
+
     match std::env::var("DATABASE_URL") {
         Ok(database_url) => {
             let pool = postgres::connect(&database_url)
@@ -42,9 +57,10 @@ async fn main() {
             serve(AppState::<Postgres>::new(
                 PgUserRepository::new(pool.clone()),
                 PgRoomRepository::new(pool.clone()),
-                PgBookingRepository::new(pool),
+                PgBookingRepository::new(pool.clone()),
                 ConsoleNotifier,
                 SystemClock,
+                Auth { credentials: PgCredentialRepository::new(pool), hasher: Argon2Hasher, tokens: token_service() },
             ))
             .await;
         }
@@ -56,10 +72,34 @@ async fn main() {
                 InMemoryBookingRepository::default(),
                 ConsoleNotifier,
                 SystemClock,
+                Auth { credentials: seed_credentials(), hasher: Argon2Hasher, tokens: token_service() },
             ))
             .await;
         }
     }
+}
+
+/// Jetons signés avec `JWT_SECRET`, ou un secret aléatoire s'il n'est pas défini.
+fn token_service() -> TokenService {
+    match std::env::var("JWT_SECRET") {
+        Ok(secret) => TokenService::new(secret.as_bytes(), TOKEN_TTL).unwrap_or_else(|error| panic!("JWT_SECRET : {error}")),
+        Err(_) => {
+            println!("JWT_SECRET non défini : secret aléatoire, les connexions seront perdues au redémarrage");
+            TokenService::with_random_secret(TOKEN_TTL)
+        }
+    }
+}
+
+/// `room_booking hash-password` : empreinte Argon2 du mot de passe lu sur l'entrée standard.
+fn print_password_hash() {
+    let mut password = String::new();
+    std::io::stdin().read_line(&mut password).expect("lecture de l'entrée standard");
+    let password = password.trim_end_matches(['\r', '\n']);
+    if password.is_empty() {
+        eprintln!("usage : echo -n 'mot de passe' | room_booking hash-password");
+        std::process::exit(1);
+    }
+    println!("{}", hash_password(password));
 }
 
 /// Démarre les contrôles périodiques et l'API HTTP, quels que soient les adaptateurs choisis.
@@ -114,6 +154,20 @@ fn seed_users() -> InMemoryUserRepository {
         User::new("A-001".into(), "Alice".into(), UserRole::Applicant),
         User::new("A-002".into(), "Bob".into(), UserRole::Applicant),
         User::new("RESP-001".into(), "Responsable".into(), UserRole::Responsible),
+    ])
+}
+
+/// Comptes de démonstration du mode en mémoire, tous avec le mot de passe `DEMO_PASSWORD`.
+fn seed_credentials() -> InMemoryCredentialRepository {
+    let account = |user_id: &str, email: &str| Credentials {
+        user_id: user_id.into(),
+        email: email.into(),
+        password_hash: hash_password(DEMO_PASSWORD),
+    };
+    InMemoryCredentialRepository::with(vec![
+        account("A-001", "alice@example.com"),
+        account("A-002", "bob@example.com"),
+        account("RESP-001", "responsable@example.com"),
     ])
 }
 

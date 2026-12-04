@@ -1,9 +1,10 @@
 import { createContext } from 'react'
-import type { User } from '../services/types'
+import type { Session, User } from '../services/types'
 
 export interface AuthState {
   user: User | null
-  login: (user: User) => void
+  /** Keeps the session returned by `login()` (services) and makes the user current. */
+  login: (session: Session) => void
   logout: () => void
 }
 

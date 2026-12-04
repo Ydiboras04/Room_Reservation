@@ -4,11 +4,16 @@
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::{
-    application::ports::{BookingRepository, Clock, Notifier, RoomRepository, UserRepository},
+    application::ports::{
+        BookingRepository, Clock, CredentialRepository, Notifier, PasswordHasher, RoomRepository, UserRepository,
+    },
     infrastructure::{
-        ConsoleNotifier, SystemClock,
-        in_memory::{InMemoryBookingRepository, InMemoryRoomRepository, InMemoryUserRepository},
-        postgres::{PgBookingRepository, PgRoomRepository, PgUserRepository},
+        Argon2Hasher, ConsoleNotifier, SystemClock,
+        http::TokenService,
+        in_memory::{
+            InMemoryBookingRepository, InMemoryCredentialRepository, InMemoryRoomRepository, InMemoryUserRepository,
+        },
+        postgres::{PgBookingRepository, PgCredentialRepository, PgRoomRepository, PgUserRepository},
     },
 };
 
@@ -20,8 +25,10 @@ pub trait Adapters: Send + Sync + 'static {
     type Users: UserRepository + 'static;
     type Rooms: RoomRepository + 'static;
     type Bookings: BookingRepository + 'static;
+    type Credentials: CredentialRepository + 'static;
     type Notifier: Notifier + 'static;
     type Clock: Clock + 'static;
+    type Hasher: PasswordHasher + 'static;
 }
 
 /// Dépôts en mémoire (données perdues à l'arrêt), notifications dans la console, heure système.
@@ -31,8 +38,10 @@ impl Adapters for InMemory {
     type Users = InMemoryUserRepository;
     type Rooms = InMemoryRoomRepository;
     type Bookings = InMemoryBookingRepository;
+    type Credentials = InMemoryCredentialRepository;
     type Notifier = ConsoleNotifier;
     type Clock = SystemClock;
+    type Hasher = Argon2Hasher;
 }
 
 /// Dépôts PostgreSQL, notifications dans la console, heure système.
@@ -42,8 +51,18 @@ impl Adapters for Postgres {
     type Users = PgUserRepository;
     type Rooms = PgRoomRepository;
     type Bookings = PgBookingRepository;
+    type Credentials = PgCredentialRepository;
     type Notifier = ConsoleNotifier;
     type Clock = SystemClock;
+    type Hasher = Argon2Hasher;
+}
+
+/// Ce qui sert à authentifier : identifiants en base, vérification des mots de passe,
+/// émission et vérification des jetons.
+pub struct Auth<A: Adapters> {
+    pub credentials: A::Credentials,
+    pub hasher: A::Hasher,
+    pub tokens: TokenService,
 }
 
 pub struct AppState<A: Adapters> {
@@ -52,12 +71,20 @@ pub struct AppState<A: Adapters> {
     pub bookings: A::Bookings,
     pub notifier: A::Notifier,
     pub clock: A::Clock,
+    pub auth: Auth<A>,
     writes: Mutex<()>,
 }
 
 impl<A: Adapters> AppState<A> {
-    pub fn new(users: A::Users, rooms: A::Rooms, bookings: A::Bookings, notifier: A::Notifier, clock: A::Clock) -> Self {
-        Self { users, rooms, bookings, notifier, clock, writes: Mutex::new(()) }
+    pub fn new(
+        users: A::Users,
+        rooms: A::Rooms,
+        bookings: A::Bookings,
+        notifier: A::Notifier,
+        clock: A::Clock,
+        auth: Auth<A>,
+    ) -> Self {
+        Self { users, rooms, bookings, notifier, clock, auth, writes: Mutex::new(()) }
     }
 
     /// Verrou à prendre autour de chaque use case qui modifie des réservations.

@@ -8,6 +8,21 @@ export interface User {
   role: UserRole
 }
 
+/** Result of a login: the token to send with every call, until `expiresAt`. */
+export interface Session {
+  token: string
+  expiresAt: string // ISO date
+  user: User
+}
+
+/** Body of `POST /auth/login` (see LoginResponse in dto.rs). */
+export interface LoginResponse {
+  access_token: string
+  token_type: 'Bearer'
+  expires_at: string
+  user: User
+}
+
 export interface Room {
   id: string
   name: string

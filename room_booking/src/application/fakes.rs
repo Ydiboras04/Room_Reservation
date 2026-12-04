@@ -7,10 +7,10 @@ use std::sync::Mutex;
 use chrono::{NaiveDate, NaiveDateTime};
 
 pub use crate::infrastructure::in_memory::{
-    InMemoryBookingRepository, InMemoryRoomRepository, InMemoryUserRepository,
+    InMemoryBookingRepository, InMemoryCredentialRepository, InMemoryRoomRepository, InMemoryUserRepository,
 };
 use crate::{
-    application::ports::{BookingRepository, Clock, Notifier, RepositoryError, UserRepository},
+    application::ports::{BookingRepository, Clock, Notifier, PasswordHasher, RepositoryError, UserRepository},
     domain::{
         booking::{Booking, BookingStatus},
         system::TimeSlot,
@@ -68,6 +68,30 @@ impl UserRepository for FailingRepository {
 
     async fn save(&self, _user: User) -> Result<(), RepositoryError> {
         Err(storage_down())
+    }
+}
+
+/// Faux hacheur instantané : l'empreinte de `secret` est `hashed:secret`.
+/// Enregistre chaque appel (avec ou sans empreinte) pour les tests de temps constant.
+#[derive(Default)]
+pub struct FakeHasher {
+    calls: Mutex<Vec<Option<String>>>,
+}
+
+impl FakeHasher {
+    pub fn hash(password: &str) -> String {
+        format!("hashed:{password}")
+    }
+
+    pub fn calls(&self) -> Vec<Option<String>> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl PasswordHasher for FakeHasher {
+    async fn verify(&self, password: &str, hash: Option<&str>) -> bool {
+        self.calls.lock().unwrap().push(hash.map(String::from));
+        hash == Some(Self::hash(password).as_str())
     }
 }
 

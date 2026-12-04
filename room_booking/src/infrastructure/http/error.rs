@@ -65,8 +65,10 @@ impl From<ApplicationError> for ApiError {
         let (status, code) = match &error {
             E::BookingNotFound(_) => (StatusCode::NOT_FOUND, "booking_not_found"),
             E::RoomNotFound(_) => (StatusCode::UNPROCESSABLE_ENTITY, "room_not_found"),
-            // Dans tous les use cases, l'utilisateur chargé est l'appelant (en-tête X-User-Id).
+            // Dans tous les use cases, l'utilisateur chargé est l'appelant (id lu dans son jeton) :
+            // jeton valide mais compte supprimé depuis.
             E::UserNotFound(_) => (StatusCode::UNAUTHORIZED, "unknown_user"),
+            E::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid_credentials"),
             E::NotBookingOwner { .. } => (StatusCode::FORBIDDEN, "not_booking_owner"),
 
             E::Responsible(ResponsibleError::User(_)) | E::User(_) => (StatusCode::FORBIDDEN, "missing_role"),

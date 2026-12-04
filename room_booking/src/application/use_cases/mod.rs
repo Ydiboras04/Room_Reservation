@@ -1,5 +1,8 @@
 mod common;
 
+pub mod authenticate;
+pub mod list_users;
+
 pub mod submit_booking;
 pub mod validate_booking;
 pub mod decline_booking;

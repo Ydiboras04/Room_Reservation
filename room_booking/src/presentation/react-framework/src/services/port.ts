@@ -1,4 +1,4 @@
-import type { Availability, Booking, BookingStatus, NewBooking, Room, SubmitResult, User } from './types'
+import type { Availability, Booking, BookingStatus, NewBooking, Room, Session, SubmitResult, User } from './types'
 
 export type BookingAction = 'validate' | 'decline' | 'check-in'
 
@@ -7,8 +7,11 @@ export type BookingAction = 'validate' | 'decline' | 'check-in'
  * Two adapters implement it: `httpAdapter` (real API) and `memoryAdapter` (test data).
  */
 export interface DataSource {
+  /** Email + password. Fails with `invalid_credentials` (same error for an unknown email). */
+  login(email: string, password: string): Promise<Session>
   getRooms(): Promise<Room[]>
   getAvailability(roomId: string, date: string): Promise<Availability>
+  /** Responsible only (names of the applicants). */
   getUsers(): Promise<User[]>
   getMyBookings(): Promise<Booking[]>
   getAllBookings(status?: BookingStatus): Promise<Booking[]>

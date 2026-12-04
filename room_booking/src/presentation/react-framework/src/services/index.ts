@@ -29,6 +29,7 @@ function withFallback(primary: DataSource, fallback: DataSource): DataSource {
 }
 
 export const {
+  login,
   getRooms,
   getAvailability,
   getUsers,

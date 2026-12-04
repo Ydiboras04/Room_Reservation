@@ -17,6 +17,10 @@ pub enum ApplicationError {
     #[error("aucun utilisateur trouvé avec l'id {0}")]
     UserNotFound(String),
 
+    /// Email inconnu ou mot de passe faux : volontairement indistinguables.
+    #[error("email ou mot de passe incorrect")]
+    InvalidCredentials,
+
     #[error("le demandeur {applicant_id} n'est pas l'auteur de la réservation {booking_id}")]
     NotBookingOwner { booking_id: String, applicant_id: String },
 

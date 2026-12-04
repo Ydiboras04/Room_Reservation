@@ -1,8 +1,13 @@
 import { request } from './api'
 import type { DataSource } from './port'
+import type { LoginResponse } from './types'
 
 /** Adapter for the real backend API. */
 export const httpAdapter: DataSource = {
+  login: async (email, password) => {
+    const res = await request<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } })
+    return { token: res.access_token, expiresAt: res.expires_at, user: res.user }
+  },
   getRooms: () => request('/rooms'),
   getAvailability: (roomId, date) => request(`/rooms/${roomId}/availability?date=${date}`),
   getUsers: () => request('/users'),

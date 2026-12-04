@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Room Booking API",
-    "description": "API de réservation de salles (axum).\n\nLancer le serveur : `cargo run` (écoute sur 127.0.0.1:3000, variable `ADDR` pour changer).\nLancer la collection : `postman collection run postman/room_booking.postman_collection.json`.\n\nLes dossiers forment un scénario : exécutez-les dans l'ordre. Les ids créés sont stockés dans les variables de collection, et le dernier dossier libère les créneaux pour pouvoir relancer.\n\nUtilisateurs de départ : A-001, A-002 (demandeurs), RESP-001 (responsable). Salles : R-101 (30 places), R-102 (20), R-001 (amphi, 100).",
+    "description": "API de réservation de salles (axum).\n\nLancer le serveur : `cargo run` (écoute sur 127.0.0.1:3000, variable `ADDR` pour changer).\nLancer la collection : `postman collection run postman/room_booking.postman_collection.json`.\n\nLes dossiers forment un scénario : exécutez-les dans l'ordre. Les ids créés sont stockés dans les variables de collection, et le dernier dossier libère les créneaux pour pouvoir relancer.\n\nComptes de départ (mot de passe demo1234) : alice@example.com (A-001), bob@example.com (A-002), responsable@example.com (RESP-001). Le dossier 0 se connecte et garde un jeton par compte. Salles : R-101 (30 places), R-102 (20), R-001 (amphi, 100).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -45,9 +45,220 @@
     {
       "key": "amphiToDeclineId",
       "value": ""
+    },
+    {
+      "key": "tokenAlice",
+      "value": ""
+    },
+    {
+      "key": "tokenBob",
+      "value": ""
+    },
+    {
+      "key": "tokenResp",
+      "value": ""
     }
   ],
   "item": [
+    {
+      "name": "0. Connexion",
+      "description": "Récupère un jeton par utilisateur (stocké dans les variables tokenAlice, tokenBob, tokenResp). Les requêtes suivantes l'envoient dans `Authorization: Bearer`.",
+      "item": [
+        {
+          "name": "Connexion Alice (demandeur)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"alice@example.com\", \"password\": \"demo1234\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"jeton Bearer\", () => pm.expect(body.token_type).to.eql(\"Bearer\"));",
+                  "pm.collectionVariables.set(\"tokenAlice\", body.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connexion Bob (demandeur)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"bob@example.com\", \"password\": \"demo1234\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"jeton Bearer\", () => pm.expect(body.token_type).to.eql(\"Bearer\"));",
+                  "pm.collectionVariables.set(\"tokenBob\", body.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connexion du responsable (email en majuscules)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"Responsable@Example.com\", \"password\": \"demo1234\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"jeton Bearer\", () => pm.expect(body.token_type).to.eql(\"Bearer\"));",
+                  "pm.collectionVariables.set(\"tokenResp\", body.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mauvais mot de passe → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"alice@example.com\", \"password\": \"faux\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"statut 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"erreur invalid_credentials\", () => pm.expect(pm.response.json().error).to.eql(\"invalid_credentials\"));",
+                  "pm.test(\"aucun jeton\", () => pm.expect(pm.response.json()).to.not.have.property(\"access_token\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mon compte (/auth/me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"c'est Alice\", () => pm.expect(pm.response.json().id).to.eql(\"A-001\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "1. Catalogue",
       "item": [
@@ -65,7 +276,7 @@
                 "rooms"
               ]
             },
-            "description": "Public : pas d'en-tête X-User-Id nécessaire."
+            "description": "Public : pas de jeton nécessaire."
           },
           "event": [
             {
@@ -94,8 +305,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -143,8 +354,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -177,8 +388,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-002"
+                "key": "Authorization",
+                "value": "Bearer {{tokenBob}}"
               }
             ],
             "url": {
@@ -211,8 +422,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-002"
+                "key": "Authorization",
+                "value": "Bearer {{tokenBob}}"
               },
               {
                 "key": "Content-Type",
@@ -258,8 +469,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-002"
+                "key": "Authorization",
+                "value": "Bearer {{tokenBob}}"
               },
               {
                 "key": "Content-Type",
@@ -306,8 +517,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -359,8 +570,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -407,8 +618,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -442,8 +653,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -475,8 +686,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -510,8 +721,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -545,8 +756,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -581,8 +792,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-002"
+                "key": "Authorization",
+                "value": "Bearer {{tokenBob}}"
               },
               {
                 "key": "Content-Type",
@@ -627,8 +838,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -662,10 +873,15 @@
       "name": "4. Listes et disponibilités",
       "item": [
         {
-          "name": "Utilisateurs (écran de connexion)",
+          "name": "Utilisateurs (réservé au responsable)",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/users",
               "host": [
@@ -719,8 +935,8 @@
                   "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
                   "pm.test(\"horaires d'ouverture\", () => pm.expect(body.opening).to.eql({ start: \"07:00:00\", end: \"19:00:00\" }));",
-                  "pm.test(\"14h–16h occupé (validé)\", () => pm.expect(body.busy).to.deep.include({ start: \"14:00:00\", end: \"16:00:00\", status: \"approved\" }));",
-                  "pm.test(\"pas de nom ni d'id de réservation exposé\", () => body.busy.forEach(s => pm.expect(s).to.have.all.keys(\"start\", \"end\", \"status\")));"
+                  "pm.test(\"14h–16h occupé (validé)\", () => pm.expect(body.busy.some(s => s.start === \"14:00:00\" && s.end === \"16:00:00\" && s.status === \"approved\")).to.be.true);",
+                  "pm.test(\"pas de nom ni d'id de réservation exposé\", () => body.busy.forEach(s => pm.expect(s).to.have.all.keys(\"start\", \"end\", \"status\", \"reason\")));"
                 ]
               }
             }
@@ -792,8 +1008,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -828,8 +1044,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -863,8 +1079,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -896,8 +1112,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "RESP-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenResp}}"
               }
             ],
             "url": {
@@ -943,7 +1159,7 @@
               },
               {
                 "key": "Access-Control-Request-Headers",
-                "value": "content-type,x-user-id"
+                "value": "content-type,authorization"
               }
             ],
             "url": {
@@ -965,7 +1181,7 @@
                 "exec": [
                   "pm.test(\"statut 200\", () => pm.response.to.have.status(200));",
                   "pm.test(\"origine autorisée\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Origin\")).to.eql(\"http://localhost:5173\"));",
-                  "pm.test(\"en-tête X-User-Id autorisé\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Headers\").toLowerCase()).to.include(\"x-user-id\"));"
+                  "pm.test(\"en-tête Authorization autorisé\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Headers\").toLowerCase()).to.include(\"authorization\"));"
                 ]
               }
             }
@@ -986,7 +1202,7 @@
               },
               {
                 "key": "Access-Control-Request-Headers",
-                "value": "content-type,x-user-id"
+                "value": "content-type,authorization"
               }
             ],
             "url": {
@@ -1017,7 +1233,7 @@
       "name": "6. Erreurs",
       "item": [
         {
-          "name": "Sans en-tête X-User-Id → 401",
+          "name": "Sans jeton → 401",
           "request": {
             "method": "POST",
             "header": [
@@ -1052,20 +1268,20 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"statut 401\", () => pm.response.to.have.status(401));",
-                  "pm.test(\"erreur missing_user\", () => pm.expect(pm.response.json().error).to.eql(\"missing_user\"));"
+                  "pm.test(\"erreur missing_token\", () => pm.expect(pm.response.json().error).to.eql(\"missing_token\"));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Utilisateur inconnu → 401",
+          "name": "Jeton invalide → 401",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "U-404"
+                "key": "Authorization",
+                "value": "Bearer jeton-invalide"
               },
               {
                 "key": "Content-Type",
@@ -1098,7 +1314,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"statut 401\", () => pm.response.to.have.status(401));",
-                  "pm.test(\"erreur unknown_user\", () => pm.expect(pm.response.json().error).to.eql(\"unknown_user\"));"
+                  "pm.test(\"erreur invalid_token\", () => pm.expect(pm.response.json().error).to.eql(\"invalid_token\"));"
                 ]
               }
             }
@@ -1110,8 +1326,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1156,8 +1372,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1202,8 +1418,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1248,8 +1464,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1294,8 +1510,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1341,8 +1557,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1387,8 +1603,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",
@@ -1433,8 +1649,8 @@
             "method": "GET",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               }
             ],
             "url": {
@@ -1472,8 +1688,8 @@
             "method": "POST",
             "header": [
               {
-                "key": "X-User-Id",
-                "value": "A-001"
+                "key": "Authorization",
+                "value": "Bearer {{tokenAlice}}"
               },
               {
                 "key": "Content-Type",

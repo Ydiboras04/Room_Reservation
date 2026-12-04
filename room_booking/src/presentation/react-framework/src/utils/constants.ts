@@ -14,6 +14,14 @@ export const STATUS: Record<BookingStatus, { label: string; className: string }>
 
 export const ROLE_LABEL = { applicant: 'Demandeur', responsible: 'Responsable' }
 
+/** Demo accounts, created by the backend (migration `login` and in-memory seed). */
+export const DEMO_PASSWORD = 'demo1234'
+export const DEMO_ACCOUNTS = [
+  { email: 'alice@example.com', userId: 'A-001', label: 'Alice · Demandeur' },
+  { email: 'bob@example.com', userId: 'A-002', label: 'Bob · Demandeur' },
+  { email: 'responsable@example.com', userId: 'RESP-001', label: 'Responsable' },
+]
+
 // Check-in window: from 15 min before the start to 15 min after (rule in the backend domain).
 export const CHECK_IN_OPENS_BEFORE_MINUTES = 15
 export const CHECK_IN_CLOSES_AFTER_MINUTES = 15

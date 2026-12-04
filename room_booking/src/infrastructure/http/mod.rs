@@ -4,7 +4,9 @@
 //! |---------|----------------------------|------------------|
 //! | GET     | /rooms                     | public           |
 //! | GET     | /rooms/{id}/availability   | public           |
-//! | GET     | /users                     | public (provisoire) |
+//! | POST    | /auth/login                | public (email + mot de passe → jeton) |
+//! | GET     | /auth/me                   | tout utilisateur |
+//! | GET     | /users                     | responsable      |
 //! | GET     | /bookings?status=…         | responsable      |
 //! | GET     | /bookings/mine             | tout utilisateur |
 //! | POST    | /bookings                  | demandeur        |
@@ -14,7 +16,7 @@
 //! | POST    | /bookings/{id}/cancel      | demandeur (R6), responsable (toute réservation, sans délai) |
 //! | POST    | /bookings/{id}/check-in    | demandeur        |
 //!
-//! L'appelant s'identifie avec l'en-tête `X-User-Id` (voir `auth`).
+//! L'appelant s'authentifie avec un jeton JWT : `Authorization: Bearer <jeton>` (voir `auth`).
 //! Le CORS (appels depuis le serveur de dev du frontend) est configuré dans `cors`.
 //!
 //! Documentation interactive : Swagger UI sur `/docs` (spec OpenAPI sur `/api-docs/openapi.json`),
@@ -38,7 +40,7 @@ use axum::{
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
-pub use auth::USER_ID_HEADER;
+pub use auth::{IssuedToken, MIN_SECRET_BYTES, TOKEN_TTL, TokenService};
 pub use cors::{cors_layer, parse_origins};
 pub use openapi::{ApiDoc, DOCS_PATH, SPEC_PATH};
 
@@ -48,6 +50,8 @@ pub fn router<A: Adapters>(state: Arc<AppState<A>>) -> Router {
     Router::new()
         .route("/rooms", get(handlers::list_rooms::<A>))
         .route("/rooms/{id}/availability", get(handlers::room_availability_handler::<A>))
+        .route("/auth/login", post(handlers::login::<A>))
+        .route("/auth/me", get(handlers::me::<A>))
         .route("/users", get(handlers::list_users::<A>))
         .route("/bookings", get(handlers::list_all::<A>).post(handlers::submit::<A>))
         // Chemin fixe : prioritaire sur `/bookings/{id}` (les ids sont des UUID, jamais « mine »).

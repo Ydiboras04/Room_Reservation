@@ -5,7 +5,7 @@
 //! documentation OpenAPI (voir `openapi.rs`), qui reste ainsi alignée sur le vrai JSON.
 
 use axum::extract::{FromRequest, FromRequestParts};
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -104,7 +104,7 @@ pub enum OutcomeDto {
 
 // ---------- requêtes ----------
 
-/// Corps de `POST /bookings`. Le demandeur vient de l'en-tête `X-User-Id`,
+/// Corps de `POST /bookings`. Le demandeur est l'utilisateur authentifié (jeton),
 /// l'id de la réservation est généré par le serveur.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,6 +123,28 @@ pub struct SubmitBookingBody {
     /// Motif de la demande, obligatoire (500 caractères au plus).
     #[schema(example = "Soutenance de projet")]
     pub reason: String,
+}
+
+/// Corps de `POST /auth/login`.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoginBody {
+    #[schema(example = "alice@example.com")]
+    pub email: String,
+    #[schema(example = "demo1234", format = Password)]
+    pub password: String,
+}
+
+/// Réponse de `POST /auth/login` : le jeton à renvoyer dans `Authorization: Bearer <jeton>`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LoginResponse {
+    pub access_token: String,
+    /// Toujours `Bearer`.
+    #[schema(example = "Bearer")]
+    pub token_type: &'static str,
+    /// Après cette date, le jeton est refusé (`invalid_token`) : il faut se reconnecter.
+    pub expires_at: DateTime<Utc>,
+    pub user: UserDto,
 }
 
 /// Corps de `POST /bookings/{id}/cancel`.

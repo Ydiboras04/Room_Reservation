@@ -7,18 +7,16 @@
 use std::time::Duration;
 
 use axum::http::{
-    HeaderName, HeaderValue, Method,
-    header::{CONTENT_TYPE, LOCATION},
+    HeaderValue, Method,
+    header::{AUTHORIZATION, CONTENT_TYPE, LOCATION},
 };
 use tower_http::cors::{AllowOrigin, CorsLayer};
-
-use crate::infrastructure::http::USER_ID_HEADER;
 
 pub fn cors_layer(allowed_origins: Vec<HeaderValue>) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
         .allow_methods([Method::GET, Method::POST])
-        .allow_headers([CONTENT_TYPE, HeaderName::from_static(USER_ID_HEADER)])
+        .allow_headers([CONTENT_TYPE, AUTHORIZATION])
         // Sans cela, le navigateur cache l'en-tête Location de `POST /bookings` au JavaScript.
         .expose_headers([LOCATION])
         // Le navigateur garde la réponse du preflight 1 h au lieu de la redemander à chaque appel.

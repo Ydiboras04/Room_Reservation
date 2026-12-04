@@ -10,10 +10,12 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use crate::application::ports::RepositoryError;
 
 mod booking_repository;
+mod credential_repository;
 mod room_repository;
 mod user_repository;
 
 pub use booking_repository::InMemoryBookingRepository;
+pub use credential_repository::InMemoryCredentialRepository;
 pub use room_repository::InMemoryRoomRepository;
 pub use user_repository::InMemoryUserRepository;
 

@@ -15,9 +15,10 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{PgBookingRepository, PgRoomRepository, PgUserRepository, connect};
+use super::{PgBookingRepository, PgCredentialRepository, PgRoomRepository, PgUserRepository, connect};
 use crate::{
-    application::ports::{BookingRepository, RoomRepository, UserRepository},
+    application::ports::{BookingRepository, CredentialRepository, PasswordHasher, RoomRepository, UserRepository},
+    infrastructure::Argon2Hasher,
     domain::{
         booking::{Booking, BookingStatus},
         room::{Room, RoomType},
@@ -215,4 +216,30 @@ async fn expired_request_is_no_longer_active() {
     assert!(repo.find_by_id(booking.get_id()).await.unwrap().unwrap().is_expired());
 
     cleanup(&pool, &[booking.get_id()]).await;
+}
+
+#[tokio::test]
+async fn demo_accounts_log_in_with_their_email_in_any_case() {
+    let Some(pool) = test_pool().await else { return };
+    let credentials = PgCredentialRepository::new(pool.clone());
+
+    let found = credentials.find_by_email("Responsable@Example.com").await.unwrap().expect("compte de démo");
+    assert_eq!(found.user_id, "RESP-001");
+    assert!(Argon2Hasher.verify("demo1234", Some(&found.password_hash)).await);
+    assert!(!Argon2Hasher.verify("demo12345", Some(&found.password_hash)).await);
+
+    assert!(credentials.find_by_email("personne@example.com").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn email_is_unique_regardless_of_case() {
+    let Some(pool) = test_pool().await else { return };
+    let duplicate = sqlx::query(
+        "INSERT INTO users (id, name, role, email, password_hash) VALUES ($1, 'Doublon', 'applicant', 'ALICE@example.com', 'x')",
+    )
+    .bind(unique_id())
+    .execute(&pool)
+    .await;
+
+    assert!(duplicate.is_err(), "deux comptes ne doivent pas partager un email");
 }
