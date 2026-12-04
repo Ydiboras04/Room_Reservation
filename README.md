@@ -60,18 +60,24 @@ The project follows a clean / hexagonal architecture ("ports and adapters"). Dep
   - **Use cases**: one file per action. Each loads data through the ports, lets the domain decide, then saves and sends notifications.
   - **Ports**: async traits such as `BookingRepository` and `Notifier`.
 - **Infrastructure** (`src/infrastructure`): the concrete adapters.
-  - **Now**: in-memory storage, console notifications and the axum HTTP API.
-  - **Later**: a database or an email sender can replace these without touching the domain or the use cases.
+  - **Storage**: PostgreSQL (sqlx) when `DATABASE_URL` is set, otherwise in memory. Both implement the same ports.
+  - **Also**: console notifications, the system clock and the axum HTTP API.
+  - **Later**: an email sender can replace the console without touching the domain or the use cases.
 
 ## Project layout
 
 ```
 .
 ├── README.md
+├── docker-compose.yml             PostgreSQL for development
+├── .env.example                   database settings (copy to .env)
+├── .github/workflows/             CI/CD: backend.yml, frontend.yml
 ├── regle_metiers.txt              business rules R1–R6
 ├── reservation-salles-bpmn.drawio BPMN process diagram
 └── room_booking/                  Rust crate
     ├── Cargo.toml
+    ├── Dockerfile                 API image
+    ├── migrations/                SQL schema + starting data (applied at startup)
     ├── postman/                   Postman collection (end-to-end scenario)
     └── src/
         ├── main.rs                wiring + server start
@@ -82,6 +88,7 @@ The project follows a clean / hexagonal architecture ("ports and adapters"). Dep
         └── infrastructure/
             ├── http/              router, handlers, DTOs, errors, CORS, OpenAPI
             ├── in_memory/         in-memory repositories
+            ├── postgres/          PostgreSQL repositories (sqlx)
             ├── scheduler.rs       periodic checks
             └── state.rs           shared state + adapter selection
 ```
@@ -97,16 +104,37 @@ cargo run
 
 The API listens on `http://127.0.0.1:3000`. Open **http://127.0.0.1:3000/docs** for Swagger UI.
 
+Without `DATABASE_URL`, data stays in memory and is lost on restart. To keep it, use PostgreSQL (next section).
+
+### Database (PostgreSQL with Docker)
+
+**Requirements:** Docker with Compose.
+
+```bash
+docker compose up -d     # from the repository root: starts PostgreSQL 17 on 127.0.0.1:5433
+cd room_booking
+DATABASE_URL=postgres://room_booking:room_booking@127.0.0.1:5433/room_booking cargo run
+```
+
+- **Schema**: the API applies the SQL files in [`room_booking/migrations`](room_booking/migrations) at startup. Never edit a migration that has already run: add a new one.
+- **Starting data**: the same users and rooms as in memory, added by a migration.
+- **Port 5433**: so it does not clash with a PostgreSQL already installed on 5432.
+- **Credentials**: copy `.env.example` to `.env` to change them.
+- **Stop it**: `docker compose down` keeps the data. `docker compose down -v` deletes it.
+
+Tables: `users`, `rooms`, `bookings` and `booking_rooms` (the rooms of each booking, in order).
+
 ### Configuration
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
+| `DATABASE_URL` | *(unset)* | PostgreSQL URL. Unset: in-memory storage |
 | `ADDR` | `127.0.0.1:3000` | Address the server listens on |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API (comma-separated) |
 
 ### Starting data
 
-The server keeps its data in memory. Everything is reset on restart, and it starts with:
+Both storage modes start with these users and rooms. In memory, everything is reset on restart:
 
 | Users | Rooms |
 |-------|-------|
@@ -174,6 +202,13 @@ The tests cover:
 - **Use cases**: each one runs against in-memory repositories, a fixed clock and a fake notifier.
 - **HTTP API**: every endpoint, the error format, CORS, and a check that the API docs match the real routes.
 
+**PostgreSQL repositories:** these tests run only when `TEST_DATABASE_URL` is set, so `cargo test` works without Docker. The CI always runs them.
+
+```bash
+docker compose up -d
+TEST_DATABASE_URL=postgres://room_booking:room_booking@127.0.0.1:5433/room_booking cargo test
+```
+
 **Postman:** an end-to-end scenario runs against a live server. It can be re-run because it cleans up after itself.
 
 ```bash
@@ -181,10 +216,29 @@ cargo run    # in another terminal
 postman collection run postman/room_booking.postman_collection.json
 ```
 
+## CI/CD
+
+GitHub Actions, one workflow per application. Each runs only when its own files change.
+
+| Workflow | On pull request | On push to `main` |
+|----------|-----------------|-------------------|
+| [`backend.yml`](.github/workflows/backend.yml) | clippy, tests (with a PostgreSQL service), Docker build | same, then publishes `ghcr.io/<owner>/room-booking-api` |
+| [`frontend.yml`](.github/workflows/frontend.yml) | oxlint, type check and Vite build, Docker build | same, then publishes `ghcr.io/<owner>/room-booking-web` |
+
+- **Image tags**: `latest` and `sha-<commit>`.
+- **API image**: listens on port 3000. Set `DATABASE_URL` and `CORS_ORIGINS`.
+- **Frontend image**: nginx on port 80. The API URL is fixed at build time from the repository variable `VITE_API_URL` (default `http://127.0.0.1:3000`).
+
+```bash
+docker run -p 3000:3000 -e DATABASE_URL=postgres://... ghcr.io/<owner>/room-booking-api
+docker run -p 8080:80 ghcr.io/<owner>/room-booking-web
+```
+
 ## Roadmap
 
-- [ ] Frontend (React + TypeScript, client generated from the OpenAPI spec)
-- [ ] Database (SQLite or PostgreSQL) instead of in-memory storage
+- [x] Frontend (React + TypeScript)
+- [x] PostgreSQL database instead of in-memory storage
+- [x] CI/CD (GitHub Actions, images on GHCR)
 - [ ] Real login, replacing the `X-User-Id` header
 - [ ] Email notifications instead of console output
 - [ ] Pagination for the booking lists

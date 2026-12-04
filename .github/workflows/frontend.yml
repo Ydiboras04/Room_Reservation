@@ -1,0 +1,98 @@
+# Frontend React : CI (lint + typecheck + build) puis CD (image nginx sur GHCR).
+#
+# - Pull request : lint, build et construction de l'image (sans publication).
+# - Push sur main : idem + publication de ghcr.io/<owner>/room-booking-web (:latest et :sha-xxxxxxx).
+#
+# L'URL de l'API est figée dans l'image au build : définir la variable de dépôt
+# `VITE_API_URL` (Settings → Secrets and variables → Actions → Variables) pour la changer.
+name: Frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "room_booking/src/presentation/react-framework/**"
+      - ".github/workflows/frontend.yml"
+  pull_request:
+    paths:
+      - "room_booking/src/presentation/react-framework/**"
+      - ".github/workflows/frontend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_DIR: room_booking/src/presentation/react-framework
+
+jobs:
+  build:
+    name: Lint & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: room_booking/src/presentation/react-framework
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: room_booking/src/presentation/react-framework/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      # `tsc -b` (vérification des types) puis `vite build`.
+      - run: npm run build
+
+  docker:
+    name: Docker image
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # GHCR n'accepte que des noms en minuscules.
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/room-booking-web" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags & labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: ${{ env.PUBLISH == 'true' }}
+          build-args: |
+            VITE_API_URL=${{ vars.VITE_API_URL || 'http://127.0.0.1:3000' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

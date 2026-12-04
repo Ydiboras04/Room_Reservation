@@ -1,0 +1,6 @@
+target
+postman
+Dockerfile
+.dockerignore
+# Le frontend a sa propre image.
+src/presentation
