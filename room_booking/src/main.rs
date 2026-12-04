@@ -1,7 +1,8 @@
 //! Point d'entrée : branche les adaptateurs (infrastructure) sur les use cases
 //! et démarre l'API HTTP. Aucune logique métier ici.
 //!
-//! Variables d'environnement :
+//! Variables d'environnement, lues aussi dans un fichier `.env` (dossier courant ou un parent,
+//! voir `.env.example` à la racine) ; une variable déjà définie dans le shell est prioritaire :
 //! - `JWT_SECRET` : secret de signature des jetons (32 octets minimum). Absent : secret aléatoire
 //!   tiré au démarrage (les utilisateurs doivent se reconnecter après chaque redémarrage) ;
 //! - `DATABASE_URL` : si elle est définie, les données sont dans PostgreSQL (migrations appliquées
@@ -47,6 +48,7 @@ async fn main() {
     if std::env::args().nth(1).as_deref() == Some("hash-password") {
         return print_password_hash();
     }
+    load_dotenv();
 
     match std::env::var("DATABASE_URL") {
         Ok(database_url) => {
@@ -76,6 +78,16 @@ async fn main() {
             ))
             .await;
         }
+    }
+}
+
+/// Charge le `.env` s'il existe (développement). Absent : rien à faire, la configuration vient
+/// de l'environnement (conteneur Docker, CI…). Illisible ou mal formé : on s'arrête.
+fn load_dotenv() {
+    match dotenvy::dotenv() {
+        Ok(path) => println!("Configuration : {}", path.display()),
+        Err(error) if error.not_found() => {}
+        Err(error) => panic!("fichier .env invalide : {error}"),
     }
 }
 
